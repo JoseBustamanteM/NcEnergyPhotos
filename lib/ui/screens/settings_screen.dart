@@ -1,0 +1,202 @@
+import 'package:local_auth/local_auth.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../config.dart';
+import '../../services/app_services.dart';
+import '../../services/auth_service.dart';
+import '../../services/settings_service.dart';
+import '../../services/sync_service.dart';
+import '../../utils/format.dart';
+import '../widgets/common.dart';
+import 'activity_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  int? _usage;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<AppServices>().storage.usageBytes().then((v) {
+      if (mounted) setState(() => _usage = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final auth = context.watch<AuthService>();
+    final sync = context.watch<SyncService>();
+    final profile = auth.profile!;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ajustes')),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.person)),
+            title: Text(profile.displayName),
+            subtitle: Text('${profile.email}\n${profile.role.label}'),
+            isThreeLine: true,
+          ),
+          const Divider(),
+          const _Header('Fotos'),
+          ListTile(
+            leading: const Icon(Icons.high_quality_outlined),
+            title: const Text('Calidad'),
+            subtitle: Text('${settings.quality.label} · ${settings.quality.description}'),
+            onTap: () async {
+              final q = await showDialog<QualityPreset>(
+                context: context,
+                builder: (c) => SimpleDialog(
+                  title: const Text('Calidad de las fotos'),
+                  children: [
+                    for (final q in QualityPreset.values)
+                      ListTile(
+                        title: Text(q.label),
+                        subtitle: Text(q.description),
+                        selected: q == settings.quality,
+                        onTap: () => Navigator.pop(c, q),
+                      ),
+                  ],
+                ),
+              );
+              if (q != null) settings.quality = q;
+            },
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.branding_watermark_outlined),
+            title: const Text('Marca de agua'),
+            subtitle: const Text('Proyecto, fecha, usuario y GPS impresos en la foto'),
+            value: settings.watermark,
+            onChanged: (v) => settings.watermark = v,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.location_on_outlined),
+            title: const Text('Guardar ubicación GPS'),
+            value: settings.gps,
+            onChanged: (v) => settings.gps = v,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.edit_note),
+            title: const Text('Pedir etiquetas/nota tras cada foto'),
+            subtitle: const Text('Desactivado = modo ráfaga'),
+            value: settings.askDetailsAfterCapture,
+            onChanged: (v) => settings.askDetailsAfterCapture = v,
+          ),
+          const Divider(),
+          const _Header('Seguridad'),
+          SwitchListTile(
+            secondary: const Icon(Icons.fingerprint),
+            title: const Text('Bloqueo con huella / Face ID'),
+            value: settings.biometricLock,
+            onChanged: (v) async {
+              if (v) {
+                final la = LocalAuthentication();
+                final ok = await la.isDeviceSupported() &&
+                    await la.authenticate(localizedReason: 'Confirma para activar el bloqueo');
+                if (!ok) return;
+              }
+              settings.biometricLock = v;
+            },
+          ),
+          if (settings.biometricLock)
+            ListTile(
+              leading: const Icon(Icons.timer_outlined),
+              title: const Text('Bloquear después de'),
+              trailing: DropdownButton<int>(
+                value: settings.autoLockMinutes,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('Inmediato')),
+                  DropdownMenuItem(value: 1, child: Text('1 min')),
+                  DropdownMenuItem(value: 5, child: Text('5 min')),
+                  DropdownMenuItem(value: 15, child: Text('15 min')),
+                  DropdownMenuItem(value: 60, child: Text('1 hora')),
+                ],
+                onChanged: (v) => settings.autoLockMinutes = v ?? 5,
+              ),
+            ),
+          ListTile(
+            leading: const Icon(Icons.password),
+            title: const Text('Cambiar contraseña'),
+            onTap: () async {
+              final pass = await promptText(context, title: 'Nueva contraseña', label: 'Mínimo 8 caracteres');
+              if (pass == null || !context.mounted) return;
+              if (pass.length < 8) {
+                showSnack(context, 'Debe tener al menos 8 caracteres', error: true);
+                return;
+              }
+              try {
+                await auth.changePassword(pass);
+                if (context.mounted) showSnack(context, 'Contraseña actualizada');
+              } catch (e) {
+                if (context.mounted) showSnack(context, 'Requiere conexión: $e', error: true);
+              }
+            },
+          ),
+          const Divider(),
+          const _Header('Datos'),
+          ListTile(
+            leading: const Icon(Icons.sd_storage_outlined),
+            title: const Text('Espacio usado por las fotos'),
+            subtitle: Text(_usage == null ? 'Calculando…' : fmtBytes(_usage!)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sync),
+            title: const Text('Sincronizar ahora'),
+            subtitle: Text([
+              if (sync.lastSyncAt != null) 'Última: ${fmtDateTime(sync.lastSyncAt!)}',
+              '${sync.pending} cambios pendientes',
+              if (sync.lastError != null) 'Error: ${sync.lastError}',
+            ].join('\n')),
+            onTap: sync.syncNow,
+          ),
+          ListTile(
+            leading: const Icon(Icons.history),
+            title: const Text('Actividad en este equipo'),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityScreen())),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('Cerrar sesión'),
+            subtitle: const Text('Las fotos permanecen en el dispositivo'),
+            onTap: () async {
+              if (sync.pending > 0 &&
+                  !await confirm(context,
+                      title: 'Hay cambios sin sincronizar',
+                      message: 'Tienes ${sync.pending} cambios sin subir. Se subirán cuando TÚ vuelvas a ingresar con conexión en este equipo. ¿Cerrar sesión igual?',
+                      ok: 'Cerrar sesión')) {
+                return;
+              }
+              await auth.signOut();
+              if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+            },
+          ),
+          const SizedBox(height: 16),
+          Center(child: Text('${AppConfig.appName} v${AppConfig.appVersion}', style: Theme.of(context).textTheme.bodySmall)),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Text(text,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
+      );
+}

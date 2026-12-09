@@ -1,0 +1,215 @@
+-- =====================================================================
+--  NC Energy Fotos · Esquema Supabase v1.0
+--  Ejecutar completo en: Supabase → SQL Editor → New query → Run
+--
+--  En Supabase SOLO se guardan metadatos (proyectos, subcarpetas,
+--  cabeceras de fotos y auditoría). Las imágenes quedan en los celulares.
+-- =====================================================================
+
+-- ---------------------------------------------------------------- Roles
+do $$ begin
+  create type public.user_role as enum ('admin', 'tecnico', 'visor');
+exception when duplicate_object then null; end $$;
+
+-- -------------------------------------------------------------- Perfiles
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  email       text not null,
+  full_name   text not null default '',
+  role        public.user_role not null default 'tecnico',
+  active      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- Crea el perfil automáticamente al crear un usuario en Authentication.
+-- (El rol NO se toma de los metadatos del usuario, por seguridad: el admin
+--  lo asigna editando la tabla profiles.)
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, full_name)
+  values (new.id, coalesce(new.email, ''), coalesce(new.raw_user_meta_data->>'full_name', ''))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Rol del usuario actual (null si está desactivado o no existe).
+create or replace function public.my_role()
+returns public.user_role language sql stable security definer set search_path = public as $$
+  select role from public.profiles where id = auth.uid() and active
+$$;
+
+-- ----------------------------------------------- updated_at del servidor
+-- La app sincroniza "lo que cambió desde X" usando esta columna, por eso la
+-- fija SIEMPRE el servidor (no el reloj del celular).
+create or replace function public.set_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+-- ------------------------------------------------------------- Proyectos
+create table if not exists public.projects (
+  id           uuid primary key,
+  code         text not null,
+  name         text not null,
+  description  text not null default '',
+  client       text not null default '',
+  location     text not null default '',
+  status       text not null default 'activo' check (status in ('activo','terminado','archivado')),
+  created_by   uuid references auth.users(id),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  deleted_at   timestamptz
+);
+create index if not exists projects_updated_at_idx on public.projects (updated_at);
+create unique index if not exists projects_code_uq on public.projects (lower(code)) where deleted_at is null;
+
+-- ----------------------------------------------------------- Subcarpetas
+create table if not exists public.folders (
+  id          uuid primary key,
+  project_id  uuid not null references public.projects(id) on delete cascade,
+  name        text not null,
+  created_by  uuid references auth.users(id),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  deleted_at  timestamptz
+);
+create index if not exists folders_updated_at_idx on public.folders (updated_at);
+create index if not exists folders_project_idx on public.folders (project_id);
+
+-- ----------------------------------------------------- Cabeceras de fotos
+create table if not exists public.photos (
+  id           uuid primary key,
+  project_id   uuid not null references public.projects(id) on delete cascade,
+  folder_id    uuid references public.folders(id) on delete set null,
+  file_name    text not null,
+  taken_at     timestamptz not null,
+  latitude     double precision,
+  longitude    double precision,
+  accuracy     double precision,
+  note         text not null default '',
+  tags         text[] not null default '{}',
+  sha256       text not null,
+  size_bytes   bigint not null,
+  width        int,
+  height       int,
+  author_id    uuid references auth.users(id),
+  author_name  text not null default '',
+  device_id    text not null default '',
+  source       text not null default 'camara',
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  deleted_at   timestamptz
+);
+create index if not exists photos_updated_at_idx on public.photos (updated_at);
+create index if not exists photos_project_idx on public.photos (project_id);
+
+-- ------------------------------------------------------------ Auditoría
+create table if not exists public.audit_log (
+  id          uuid primary key,
+  user_id     uuid references auth.users(id),
+  user_name   text not null default '',
+  action      text not null,
+  entity      text not null,
+  entity_id   text,
+  project_id  text,
+  details     text not null default '',
+  device_id   text not null default '',
+  created_at  timestamptz not null,
+  received_at timestamptz not null default now()
+);
+create index if not exists audit_created_idx on public.audit_log (created_at desc);
+
+-- -------------------------------------------------------------- Triggers
+drop trigger if exists trg_profiles_updated on public.profiles;
+create trigger trg_profiles_updated before insert or update on public.profiles
+  for each row execute function public.set_updated_at();
+drop trigger if exists trg_projects_updated on public.projects;
+create trigger trg_projects_updated before insert or update on public.projects
+  for each row execute function public.set_updated_at();
+drop trigger if exists trg_folders_updated on public.folders;
+create trigger trg_folders_updated before insert or update on public.folders
+  for each row execute function public.set_updated_at();
+drop trigger if exists trg_photos_updated on public.photos;
+create trigger trg_photos_updated before insert or update on public.photos
+  for each row execute function public.set_updated_at();
+
+-- ================================================================== RLS
+-- Row Level Security: cada usuario solo puede hacer lo que su rol permite,
+-- aunque alguien obtenga la "publishable key" de la app.
+alter table public.profiles  enable row level security;
+alter table public.projects  enable row level security;
+alter table public.folders   enable row level security;
+alter table public.photos    enable row level security;
+alter table public.audit_log enable row level security;
+
+-- Perfiles: todos los usuarios activos ven nombres; solo admin modifica.
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select to authenticated
+  using (id = auth.uid() or public.my_role() is not null);
+drop policy if exists profiles_admin_update on public.profiles;
+create policy profiles_admin_update on public.profiles for update to authenticated
+  using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
+
+-- Proyectos: todos los activos leen; solo admin crea/edita.
+drop policy if exists projects_select on public.projects;
+create policy projects_select on public.projects for select to authenticated
+  using (public.my_role() is not null);
+drop policy if exists projects_insert on public.projects;
+create policy projects_insert on public.projects for insert to authenticated
+  with check (public.my_role() = 'admin');
+drop policy if exists projects_update on public.projects;
+create policy projects_update on public.projects for update to authenticated
+  using (public.my_role() = 'admin') with check (public.my_role() = 'admin');
+
+-- Subcarpetas: admin y técnicos crean/editan.
+drop policy if exists folders_select on public.folders;
+create policy folders_select on public.folders for select to authenticated
+  using (public.my_role() is not null);
+drop policy if exists folders_insert on public.folders;
+create policy folders_insert on public.folders for insert to authenticated
+  with check (public.my_role() in ('admin', 'tecnico'));
+drop policy if exists folders_update on public.folders;
+create policy folders_update on public.folders for update to authenticated
+  using (public.my_role() in ('admin', 'tecnico'))
+  with check (public.my_role() in ('admin', 'tecnico'));
+
+-- Fotos: técnicos solo crean/editan las SUYAS; admin todas.
+drop policy if exists photos_select on public.photos;
+create policy photos_select on public.photos for select to authenticated
+  using (public.my_role() is not null);
+drop policy if exists photos_insert on public.photos;
+create policy photos_insert on public.photos for insert to authenticated
+  with check (
+    public.my_role() = 'admin'
+    or (public.my_role() = 'tecnico' and author_id = auth.uid())
+  );
+drop policy if exists photos_update on public.photos;
+create policy photos_update on public.photos for update to authenticated
+  using (
+    public.my_role() = 'admin'
+    or (public.my_role() = 'tecnico' and author_id = auth.uid())
+  )
+  with check (
+    public.my_role() = 'admin'
+    or (public.my_role() = 'tecnico' and author_id = auth.uid())
+  );
+
+-- Auditoría: cada uno inserta la suya; solo admin la lee. Nadie la edita.
+drop policy if exists audit_insert on public.audit_log;
+create policy audit_insert on public.audit_log for insert to authenticated
+  with check (user_id = auth.uid() and public.my_role() is not null);
+drop policy if exists audit_select on public.audit_log;
+create policy audit_select on public.audit_log for select to authenticated
+  using (public.my_role() = 'admin');
+
+-- Nadie borra filas físicamente desde la app (todo es borrado lógico).
+-- (No se crean políticas DELETE → DELETE queda prohibido.)
