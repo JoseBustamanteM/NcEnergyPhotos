@@ -213,3 +213,16 @@ create policy audit_select on public.audit_log for select to authenticated
 
 -- Nadie borra filas físicamente desde la app (todo es borrado lógico).
 -- (No se crean políticas DELETE → DELETE queda prohibido.)
+
+-- ============================================================ Permisos
+-- Los proyectos nuevos de Supabase NO otorgan permisos automáticos sobre las
+-- tablas: hay que darlos explícitamente. Solo a usuarios con sesión
+-- ("authenticated"); los anónimos no tienen acceso a nada. Sin DELETE.
+-- (Las políticas RLS de arriba siguen restringiendo qué filas ve/cambia cada rol.)
+revoke all on public.profiles, public.projects, public.folders, public.photos, public.audit_log from anon;
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update on public.projects, public.folders, public.photos to authenticated;
+grant select, insert on public.audit_log to authenticated;
+grant execute on function public.my_role() to authenticated;
+revoke execute on function public.my_role() from anon, public;
