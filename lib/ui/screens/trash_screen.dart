@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../config.dart';
 import '../../models/photo.dart';
+import '../../models/project.dart';
 import '../../services/app_services.dart';
 import '../../services/auth_service.dart';
 import '../../services/data_changes.dart';
@@ -18,13 +19,38 @@ class TrashScreen extends StatefulWidget {
 
 class _TrashScreenState extends State<TrashScreen> {
   List<Photo>? _items;
+  Map<String, Project> _projects = {};
   int _lastRev = -1;
 
   AppServices get _s => context.read<AppServices>();
 
   Future<void> _load() async {
     final items = await _s.db.trash();
-    if (mounted) setState(() => _items = items);
+    final projects = <String, Project>{};
+    for (final id in items.map((p) => p.projectId).toSet()) {
+      final pr = await _s.db.project(id);
+      if (pr != null) projects[id] = pr;
+    }
+    if (mounted) {
+      setState(() {
+        _items = items;
+        _projects = projects;
+      });
+    }
+  }
+
+  Future<void> _restore(Photo p) async {
+    final isAdmin = context.read<AuthService>().profile?.isAdmin ?? false;
+    final m = ScaffoldMessenger.of(context);
+    try {
+      final projectWasDeleted = _projects[p.projectId]?.deletedAt != null;
+      await _s.photos.restore(p, isAdmin: isAdmin);
+      if (projectWasDeleted) {
+        m.showSnackBar(const SnackBar(content: Text('Foto restaurada. El proyecto también se restauró.')));
+      }
+    } on StateError catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   @override
@@ -79,14 +105,19 @@ class _TrashScreenState extends State<TrashScreen> {
                             errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined)),
                       ),
                       title: Text(p.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text('Eliminada ${fmtDate(p.deletedAt!)} · se borra en $daysLeft días'),
+                      subtitle: Text([
+                        if (_projects[p.projectId] != null)
+                          '${_projects[p.projectId]!.code}${_projects[p.projectId]!.deletedAt != null ? ' (proyecto eliminado)' : ''}',
+                        'Eliminada ${fmtDate(p.deletedAt!)} · se borra en $daysLeft días',
+                      ].join('\n')),
+                      isThreeLine: _projects[p.projectId] != null,
                       trailing: canEdit
                           ? Row(mainAxisSize: MainAxisSize.min, children: [
                               if (context.read<AuthService>().profile?.canEditPhotoBy(p.authorId) ?? false)
                                 IconButton(
                                   tooltip: 'Restaurar',
                                   icon: const Icon(Icons.restore),
-                                  onPressed: () => _s.photos.restore(p),
+                                  onPressed: () => _restore(p),
                                 ),
                               IconButton(
                                 tooltip: 'Borrar definitivamente',

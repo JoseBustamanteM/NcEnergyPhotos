@@ -81,7 +81,8 @@ void main() {
     // Ajusta created_by/author al usuario real (FakeDevice usa uno ficticio).
     await a.dev.db.db.update('projects', {'created_by': uid}, where: 'id = ?', whereArgs: [project.id]);
     final folder = await aPhotos.createFolder(project.id, 'Tramo 1');
-    await a.dev.db.db.update('folders', {'created_by': uid}, where: 'id = ?', whereArgs: [folder.id]);
+    final sub = await aPhotos.createFolder(project.id, 'Poste 15', parentId: folder.id);
+    await a.dev.db.db.update('folders', {'created_by': uid}, where: 'id IN (?, ?)', whereArgs: [folder.id, sub.id]);
     final photo = await aPhotos.addPhoto(
       project: project,
       folder: folder,
@@ -100,6 +101,7 @@ void main() {
     await b.syncOk();
     expect((await b.dev.db.project(project.id))?.code, code);
     expect((await b.dev.db.folder(folder.id))?.name, 'Tramo 1');
+    expect((await b.dev.db.folder(sub.id))?.parentId, folder.id);
     final header = (await b.dev.db.photo(photo.id))!;
     expect(header.localPath, isNull);
     expect((await b.dev.db.projectStats())[project.id]!.remoteOnlyCount, 1);
@@ -129,9 +131,18 @@ void main() {
     await b.syncOk();
     expect((await b.dev.db.photo(photo.id))!.isDeleted, isTrue);
 
+    // A elimina el proyecto; en B el proyecto desaparece y las fotos quedan en papelera.
+    await aPhotos.restore((await a.dev.db.photo(photo.id))!);
+    await aPhotos.deleteProject((await a.dev.db.project(project.id))!);
+    await a.syncOk();
+    await b.syncOk();
+    final bProject = await b.dev.db.project(project.id);
+    expect(bProject == null || bProject.deletedAt != null, isTrue);
+    expect((await b.dev.db.trash()).map((p) => p.id), contains(photo.id));
+
     // Sin cambios nuevos, sincronizar no vuelve a disparar nada solo.
     await Future<void>.delayed(const Duration(seconds: 4));
-    expect(a.sync.completedRuns, runs + 2, reason: 'no debe haber sincronizaciones fantasma');
+    expect(a.sync.completedRuns, runs + 3, reason: 'no debe haber sincronizaciones fantasma');
 
     for (final p in [a, b]) {
       p.sync.dispose();

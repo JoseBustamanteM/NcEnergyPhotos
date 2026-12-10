@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nc_energy_photos/models/folder.dart';
 import 'package:nc_energy_photos/models/photo.dart';
 import 'package:nc_energy_photos/services/export_service.dart';
 
@@ -44,7 +45,9 @@ void main() {
 
     final archive = ZipDecoder().decodeStream(InputFileStream(result.file.path));
     final names = archive.files.map((f) => f.name).toList();
-    expect(names.any((n) => n.startsWith('OT-001_Subestacion_Nunoa/General/')), isTrue, reason: '$names');
+    // Las fotos de la raíz van directo en la carpeta del proyecto.
+    expect(names.any((n) => RegExp(r'^OT-001_Subestacion_Nunoa/[^/]+\.jpg$').hasMatch(n)), isTrue,
+        reason: '$names');
     expect(names.any((n) => n.startsWith('OT-001_Subestacion_Nunoa/Tramo_1/')), isTrue);
     expect(names, contains('OT-001_Subestacion_Nunoa/$kCsvFileName'));
     expect(names, contains('OT-001_Subestacion_Nunoa/$kManifestFileName'));
@@ -163,5 +166,107 @@ void main() {
     await a.photos.purge((await a.db.trash()).single);
     expect(await a.db.trash(), isEmpty);
     expect(a.photos.fileOf(ph).existsSync(), isFalse);
+  });
+
+  test('subcarpetas anidadas: exportar e importar conserva la jerarquía', () async {
+    final src = await a.photos.createProject(code: 'OT-010', name: 'Anidado');
+    final tramo = await a.photos.createFolder(src.id, 'Tramo 1');
+    final poste = await a.photos.createFolder(src.id, 'Poste 15', parentId: tramo.id);
+    await a.photos.addPhoto(
+        project: src, folder: poste, sourcePath: await makeJpeg(scratch, '1.jpg', 61), source: PhotoSource.camara);
+    final zip = (await a.exporter.exportProject(src.id)).file;
+
+    final names = ZipDecoder().decodeStream(InputFileStream(zip.path)).files.map((f) => f.name);
+    expect(names.any((n) => n.startsWith('OT-010_Anidado/Tramo_1/Poste_15/')), isTrue, reason: '$names');
+
+    // Mismo proyecto en otro celular: mismos ids y misma jerarquía.
+    final same = await b.importer.analyze(zip.path);
+    expect(same.folderNames, {'Tramo 1 / Poste 15'});
+    await b.importer.commit(same, src.id);
+    expect((await b.db.folder(poste.id))!.parentId, tramo.id);
+    await b.importer.discard(same);
+
+    // Proyecto distinto: crea la ruta por nombre.
+    final dest = await b.photos.createProject(code: 'OT-910', name: 'Destino');
+    final other = await b.importer.analyze(zip.path);
+    final r = await b.importer.commit(other, dest.id);
+    expect(r.foldersCreated, 2);
+    final tree = FolderTree(await b.db.folders(dest.id));
+    final photo = (await b.db.photos(dest.id)).single;
+    expect(tree.pathName(photo.folderId), 'Tramo 1 / Poste 15');
+  });
+
+  test('ZIP genérico con carpetas anidadas crea subcarpetas', () async {
+    final base = '${scratch.path}/Obra';
+    await Directory('$base/Tablero/Interior').create(recursive: true);
+    await makeJpeg(Directory('$base/Tablero/Interior'), 'a.jpg', 71);
+    await makeJpeg(Directory(base), 'b.jpg', 72);
+    final zipPath = '${scratch.parent.path}/anidado_${DateTime.now().microsecondsSinceEpoch}.zip';
+    final enc = ZipFileEncoder()..create(zipPath);
+    await enc.addDirectory(Directory(base));
+    await enc.close();
+
+    final dest = await b.photos.createProject(code: 'OT-011', name: 'Genérico anidado');
+    final preview = await b.importer.analyze(zipPath);
+    await b.importer.commit(preview, dest.id);
+    final tree = FolderTree(await b.db.folders(dest.id));
+    final photos = await b.db.photos(dest.id);
+    expect(photos.map((p) => p.folderId == null ? '(raíz)' : tree.pathName(p.folderId)).toSet(),
+        {'(raíz)', 'Tablero / Interior'});
+    await File(zipPath).delete();
+  });
+
+  test('eliminar carpeta conservando fotos las sube a la carpeta padre', () async {
+    final project = await a.photos.createProject(code: 'OT-012', name: 'Borrar carpeta');
+    final padre = await a.photos.createFolder(project.id, 'Padre');
+    final hija = await a.photos.createFolder(project.id, 'Hija', parentId: padre.id);
+    final nieta = await a.photos.createFolder(project.id, 'Nieta', parentId: hija.id);
+    final ph = await a.photos.addPhoto(
+        project: project, folder: hija, sourcePath: await makeJpeg(scratch, '1.jpg', 81), source: PhotoSource.camara);
+
+    final trashed = await a.photos.deleteFolder(hija);
+    expect(trashed, 0);
+    expect((await a.db.photo(ph.id))!.folderId, padre.id);
+    expect((await a.db.folder(nieta.id))!.parentId, padre.id);
+    expect(await a.db.trash(), isEmpty);
+  });
+
+  test('eliminar carpeta con su contenido manda todo a la papelera', () async {
+    final project = await a.photos.createProject(code: 'OT-013', name: 'Borrar todo');
+    final padre = await a.photos.createFolder(project.id, 'Padre');
+    final hija = await a.photos.createFolder(project.id, 'Hija', parentId: padre.id);
+    await a.photos.addPhoto(
+        project: project, folder: padre, sourcePath: await makeJpeg(scratch, '1.jpg', 91), source: PhotoSource.camara);
+    await a.photos.addPhoto(
+        project: project, folder: hija, sourcePath: await makeJpeg(scratch, '2.jpg', 92), source: PhotoSource.camara);
+    final raiz = await a.photos.addPhoto(
+        project: project, sourcePath: await makeJpeg(scratch, '3.jpg', 93), source: PhotoSource.camara);
+
+    final trashed = await a.photos.deleteFolder(padre, withContents: true);
+    expect(trashed, 2);
+    expect(await a.db.folders(project.id), isEmpty);
+    expect((await a.db.photos(project.id)).single.id, raiz.id);
+    expect(await a.db.trash(), hasLength(2));
+  });
+
+  test('eliminar proyecto manda sus fotos a la papelera; solo admin restaura', () async {
+    final project = await a.photos.createProject(code: 'OT-014', name: 'Proyecto borrado');
+    final f = await a.photos.createFolder(project.id, 'Carpeta');
+    await a.photos.addPhoto(
+        project: project, folder: f, sourcePath: await makeJpeg(scratch, '1.jpg', 95), source: PhotoSource.camara);
+    await a.photos.addPhoto(
+        project: project, sourcePath: await makeJpeg(scratch, '2.jpg', 96), source: PhotoSource.camara);
+
+    final n = await a.photos.deleteProject(project);
+    expect(n, 2);
+    final trash = await a.db.trash();
+    expect(trash, hasLength(2));
+    // Las fotos siguen en el teléfono hasta vaciar la papelera.
+    expect(trash.every((p) => a.photos.fileOf(p).existsSync()), isTrue);
+
+    await expectLater(a.photos.restore(trash.first), throwsStateError);
+    await a.photos.restore(trash.first, isAdmin: true);
+    expect((await a.db.project(project.id))!.deletedAt, isNull);
+    expect(await a.db.photos(project.id), hasLength(1));
   });
 }

@@ -43,6 +43,7 @@ class _PhotoDetailsSheetState extends State<_PhotoDetailsSheet> {
   late final _note = TextEditingController(text: widget.photo.note);
   late final Set<String> _tags = {...widget.photo.tags};
   late String? _folderId = widget.photo.folderId;
+  late final FolderTree _tree = FolderTree(widget.folders);
 
   @override
   void dispose() {
@@ -84,10 +85,27 @@ class _PhotoDetailsSheetState extends State<_PhotoDetailsSheet> {
             if (widget.folders.isNotEmpty) ...[
               DropdownButtonFormField<String?>(
                 initialValue: _folderId,
-                decoration: const InputDecoration(labelText: 'Subcarpeta', isDense: true),
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Carpeta', isDense: true),
+                selectedItemBuilder: (_) => [
+                  const Text('Raíz del proyecto'),
+                  for (final it in _tree.flatten())
+                    Text(_tree.pathName(it.folder.id), overflow: TextOverflow.ellipsis),
+                ],
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('General')),
-                  for (final f in widget.folders) DropdownMenuItem(value: f.id, child: Text(f.name)),
+                  const DropdownMenuItem(value: null, child: Text('Raíz del proyecto')),
+                  for (final it in _tree.flatten())
+                    DropdownMenuItem(
+                      value: it.folder.id,
+                      child: Padding(
+                        padding: EdgeInsets.only(left: 16.0 * it.depth),
+                        child: Row(children: [
+                          const Icon(Icons.folder, size: 18, color: Color(0xFFF6B91B)),
+                          const SizedBox(width: 8),
+                          Flexible(child: Text(it.folder.name, overflow: TextOverflow.ellipsis)),
+                        ]),
+                      ),
+                    ),
                 ],
                 onChanged: (v) => setState(() => _folderId = v),
               ),

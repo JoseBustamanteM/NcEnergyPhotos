@@ -93,24 +93,48 @@ class PhotoService {
     return updated;
   }
 
-  Future<void> deleteProject(Project p) async {
-    await db.db.update('projects', p.copyWith(deletedAt: _now, updatedAt: _now, dirty: true).toLocal()..remove('last_exported_at'),
-        where: 'id = ?', whereArgs: [p.id]);
+  /// Elimina el proyecto (solo admin). Todas sus fotos —las de este equipo y
+  /// las cabeceras de otros equipos— pasan a la Papelera, así cada celular
+  /// las manda a su papelera al sincronizar. Se borran del disco a los
+  /// ${AppConfig.trashRetentionDays} días (o antes, si se vacía la papelera).
+  Future<int> deleteProject(Project p) async {
+    final now = _now;
+    final photos = await db.allProjectPhotos(p.id);
+    await db.db.transaction((txn) async {
+      for (final ph in photos) {
+        await txn.update('photos', ph.copyWith(deletedAt: now, updatedAt: now, dirty: true).toLocal(),
+            where: 'id = ?', whereArgs: [ph.id]);
+      }
+      await txn.update('projects', p.copyWith(deletedAt: now, updatedAt: now, dirty: true).toLocal()..remove('last_exported_at'),
+          where: 'id = ?', whereArgs: [p.id]);
+    });
     await audit.log('eliminar', entity: 'proyecto', entityId: p.id, projectId: p.id,
-        details: p.displayName);
+        details: '${p.displayName} · ${photos.length} fotos a la papelera');
+    _changed();
+    return photos.length;
+  }
+
+  /// Vuelve a mostrar un proyecto eliminado (solo admin).
+  Future<void> restoreProject(Project p) async {
+    final restored = Project.fromLocal({...p.toLocal(), 'deleted_at': null})
+        .copyWith(updatedAt: _now, dirty: true);
+    await db.db.update('projects', restored.toLocal()..remove('last_exported_at'),
+        where: 'id = ?', whereArgs: [p.id]);
+    await audit.log('restaurar', entity: 'proyecto', entityId: p.id, projectId: p.id, details: p.displayName);
     _changed();
   }
 
   // ---------------------------------------------------------- Subcarpetas
-  Future<Folder> createFolder(String projectId, String name) async {
+  Future<Folder> createFolder(String projectId, String name, {String? parentId}) async {
     final clean = name.trim();
     if (clean.isEmpty) throw StateError('El nombre no puede estar vacío.');
-    final dup = await db.folderByName(projectId, clean);
+    final dup = await db.folderByName(projectId, clean, parentId: parentId);
     if (dup != null) return dup;
     final now = _now;
     final f = Folder(
       id: _uuid.v4(),
       projectId: projectId,
+      parentId: parentId,
       name: clean,
       createdBy: currentUser().id,
       createdAt: now,
@@ -130,16 +154,41 @@ class PhotoService {
     _changed();
   }
 
-  /// Elimina la subcarpeta; sus fotos pasan a "General" (no se borran).
-  Future<void> deleteFolder(Folder f) async {
+  /// Elimina una carpeta.
+  ///
+  /// - [withContents] = false: sus fotos y subcarpetas suben a la carpeta
+  ///   superior (no se pierde nada).
+  /// - [withContents] = true: la carpeta, sus subcarpetas y TODAS sus fotos
+  ///   van a la Papelera. Devuelve cuántas fotos se enviaron.
+  Future<int> deleteFolder(Folder f, {bool withContents = false}) async {
     final now = _now;
-    final photos = await db.photos(f.projectId, folderId: f.id, includeRemote: true);
-    for (final ph in photos) {
-      await db.upsertPhoto(ph.copyWith(clearFolder: true, updatedAt: now, dirty: true));
+    final tree = FolderTree(await db.folders(f.projectId));
+    var trashed = 0;
+    if (withContents) {
+      final ids = tree.descendantsOf(f.id);
+      for (final id in ids) {
+        for (final ph in await db.photos(f.projectId, folderId: id, includeRemote: true)) {
+          await db.upsertPhoto(ph.copyWith(deletedAt: now, updatedAt: now, dirty: true));
+          trashed++;
+        }
+        final folder = tree.byId[id];
+        if (folder != null) await db.upsertFolder(folder.copyWith(deletedAt: now, updatedAt: now, dirty: true));
+      }
+    } else {
+      for (final ph in await db.photos(f.projectId, folderId: f.id, includeRemote: true)) {
+        await db.upsertPhoto(ph.copyWith(
+            folderId: f.parentId, clearFolder: f.parentId == null, updatedAt: now, dirty: true));
+      }
+      for (final child in tree.children(f.id)) {
+        await db.upsertFolder(child.copyWith(
+            parentId: f.parentId, moveToRoot: f.parentId == null, updatedAt: now, dirty: true));
+      }
+      await db.upsertFolder(f.copyWith(deletedAt: now, updatedAt: now, dirty: true));
     }
-    await db.upsertFolder(f.copyWith(deletedAt: now, updatedAt: now, dirty: true));
-    await audit.log('eliminar', entity: 'carpeta', entityId: f.id, projectId: f.projectId, details: f.name);
+    await audit.log('eliminar', entity: 'carpeta', entityId: f.id, projectId: f.projectId,
+        details: withContents ? '${f.name} con $trashed fotos (a papelera)' : f.name);
     _changed();
+    return trashed;
   }
 
   // ---------------------------------------------------------------- Fotos
@@ -248,8 +297,20 @@ class PhotoService {
     _changed();
   }
 
-  Future<void> restore(Photo ph) async {
-    await db.upsertPhoto(ph.copyWith(clearDeleted: true, updatedAt: _now, dirty: true));
+  /// Restaura una foto de la papelera. Si su carpeta ya no existe, vuelve a
+  /// la raíz del proyecto. Si el proyecto fue eliminado, solo un admin
+  /// puede restaurar (y se restaura también el proyecto).
+  Future<void> restore(Photo ph, {bool isAdmin = false}) async {
+    final project = await db.project(ph.projectId);
+    if (project != null && project.deletedAt != null) {
+      if (!isAdmin) {
+        throw StateError('El proyecto ${project.code} fue eliminado. Solo un administrador puede restaurarlo.');
+      }
+      await restoreProject(project);
+    }
+    final folder = ph.folderId == null ? null : await db.folder(ph.folderId!);
+    final folderGone = ph.folderId != null && (folder == null || folder.deletedAt != null);
+    await db.upsertPhoto(ph.copyWith(clearDeleted: true, clearFolder: folderGone, updatedAt: _now, dirty: true));
     await audit.log('restaurar', entity: 'foto', entityId: ph.id, projectId: ph.projectId,
         details: ph.fileName);
     _changed();

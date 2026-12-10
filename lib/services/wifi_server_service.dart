@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../config.dart';
 import '../data/local_db.dart';
+import '../models/folder.dart';
 import '../models/photo.dart';
 import '../utils/format.dart';
 import 'export_service.dart';
@@ -259,13 +260,13 @@ class WifiServerService extends ChangeNotifier {
   Future<String> _projectPage(String id) async {
     final project = await db.project(id);
     if (project == null) return _layout('No encontrado', '<p>Proyecto no encontrado.</p>');
-    final folders = {for (final f in await db.folders(id)) f.id: f.name};
+    final tree = FolderTree(await db.folders(id));
     final photos = await db.photos(id);
     final cards = photos.map((Photo ph) => '''
 <figure>
   <a href="/foto/${ph.id}" target="_blank"><img loading="lazy" src="/foto/${ph.id}" alt=""></a>
   <figcaption>
-    ${_e(ph.folderId != null ? (folders[ph.folderId] ?? '') : 'General')} · ${fmtDateTime(ph.takenAt)}<br>
+    ${_e(ph.folderId != null ? tree.pathName(ph.folderId) : '(raíz)')} · ${fmtDateTime(ph.takenAt)}<br>
     ${_e(ph.authorName)}${ph.note.isNotEmpty ? ' · ${_e(ph.note)}' : ''}<br>
     <a href="/descargar/${ph.id}">Descargar</a>
   </figcaption>

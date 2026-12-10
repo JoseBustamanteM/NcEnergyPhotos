@@ -10,6 +10,7 @@ import '../data/local_db.dart';
 import '../models/folder.dart';
 import '../models/photo.dart';
 import '../models/project.dart';
+import '../utils/naming.dart';
 import 'audit_service.dart';
 import 'data_changes.dart';
 import 'export_service.dart';
@@ -25,17 +26,17 @@ const _maxExtractBytes = 8 * 1024 * 1024 * 1024; // 8 GB
 class ImportCandidate {
   ImportCandidate({
     required this.absPath,
-    required this.folderName,
+    this.folderPath = const [],
     this.manifestPhoto,
     this.folderId,
   });
 
   final String absPath;
 
-  /// Nombre de la subcarpeta de origen (null = raíz / "General").
-  final String? folderName;
+  /// Ruta de carpetas de origen, ej. ["Tramo 1", "Poste 15"] (vacía = raíz).
+  final List<String> folderPath;
 
-  /// Id de la subcarpeta en el proyecto de origen (solo con manifest).
+  /// Id de la carpeta en el proyecto de origen (solo con manifest).
   final String? folderId;
 
   /// Metadatos originales (solo si el ZIP fue generado por la app).
@@ -69,8 +70,9 @@ class ImportPreview {
   final String? suggestedProjectId;
 
   bool get hasManifest => manifestProject != null;
+  /// Rutas de carpetas presentes, ej. {"Tramo 1", "Tramo 1 / Poste 15"}.
   Set<String> get folderNames =>
-      candidates.map((c) => c.folderName).whereType<String>().toSet();
+      candidates.where((c) => c.folderPath.isNotEmpty).map((c) => c.folderPath.join(' / ')).toSet();
 }
 
 class ImportResult {
@@ -152,7 +154,7 @@ class ImportService {
         .map((f) => folderFromManifest((f as Map).cast<String, dynamic>()))
         .whereType<Folder>()
         .toList();
-    final folderNameById = {for (final f in folders) f.id: f.name};
+    final tree = FolderTree(folders);
 
     // La raíz del ZIP es la carpeta que contiene el manifest.
     final base = manifestFile.parent.parent.path;
@@ -167,7 +169,7 @@ class ImportService {
       candidates.add(ImportCandidate(
         absPath: abs,
         folderId: photo.folderId,
-        folderName: photo.folderId == null ? null : folderNameById[photo.folderId],
+        folderPath: tree.ancestry(photo.folderId).map((f) => f.name).toList(),
         manifestPhoto: photo,
       ));
     }
@@ -207,8 +209,12 @@ class ImportService {
     }
     final candidates = files.map((f) {
       final parts = p.split(p.relative(f.path, from: base));
-      final folder = parts.length > 1 ? parts.sublist(0, parts.length - 1).join(' - ') : null;
-      return ImportCandidate(absPath: f.path, folderName: folder);
+      var dirs = parts.sublist(0, parts.length - 1);
+      // "General" era la carpeta de fotos sin subcarpeta en exportaciones antiguas.
+      if (dirs.isNotEmpty && dirs.first.toLowerCase() == kRootFolderName.toLowerCase()) {
+        dirs = dirs.sublist(1);
+      }
+      return ImportCandidate(absPath: f.path, folderPath: dirs);
     }).toList()
       ..sort((a, b) => a.absPath.compareTo(b.absPath));
 
@@ -234,30 +240,35 @@ class ImportService {
     if (dest == null) throw StateError('Proyecto de destino no encontrado');
     final sameProject = mp != null && mp.id == dest.id;
 
-    final folderCache = <String, Folder?>{};
-    Future<Folder?> resolveFolder(ImportCandidate c) async {
-      if (c.folderName == null && c.folderId == null) return null;
-      final key = '${c.folderId}|${c.folderName}';
-      if (folderCache.containsKey(key)) return folderCache[key];
-      Folder? f;
-      if (sameProject && c.folderId != null) {
-        f = await db.folder(c.folderId!);
-        if (f == null) {
-          final mf = preview.manifestFolders.where((x) => x.id == c.folderId).firstOrNull;
-          if (mf != null) {
-            await db.upsertFolder(mf);
-            f = mf;
-            result.foldersCreated++;
-          }
+    final manifestTree = FolderTree(preview.manifestFolders);
+
+    /// Mismo proyecto: asegura que la carpeta (y sus padres) existan con
+    /// los MISMOS ids que en el celular de origen.
+    Future<Folder?> ensureManifestFolder(String id) async {
+      final local = await db.folder(id);
+      if (local != null && local.deletedAt == null) return local;
+      for (final mf in manifestTree.ancestry(id)) {
+        final existing = await db.folder(mf.id);
+        if (existing == null) {
+          await db.upsertFolder(mf);
+          result.foldersCreated++;
         }
       }
-      if (f == null && c.folderName != null) {
-        f = await db.folderByName(dest.id, c.folderName!);
+      return db.folder(id);
+    }
+
+    /// Otro proyecto / ZIP genérico: recorre la ruta por NOMBRE, creando
+    /// las carpetas que falten.
+    Future<Folder?> ensurePath(List<String> path) async {
+      Folder? parent;
+      for (final name in path) {
+        var f = await db.folderByName(dest.id, name, parentId: parent?.id);
         if (f == null) {
           f = Folder(
             id: _uuid.v4(),
             projectId: dest.id,
-            name: c.folderName!,
+            parentId: parent?.id,
+            name: name.trim(),
             createdBy: user.id,
             createdAt: now,
             updatedAt: now,
@@ -266,7 +277,19 @@ class ImportService {
           await db.upsertFolder(f);
           result.foldersCreated++;
         }
+        parent = f;
       }
+      return parent;
+    }
+
+    final folderCache = <String, Folder?>{};
+    Future<Folder?> resolveFolder(ImportCandidate c) async {
+      if (c.folderPath.isEmpty && c.folderId == null) return null;
+      final key = '${c.folderId}|${c.folderPath.join('/')}';
+      if (folderCache.containsKey(key)) return folderCache[key];
+      Folder? f;
+      if (sameProject && c.folderId != null) f = await ensureManifestFolder(c.folderId!);
+      f ??= c.folderPath.isEmpty ? null : await ensurePath(c.folderPath);
       folderCache[key] = f;
       return f;
     }

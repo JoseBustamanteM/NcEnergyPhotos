@@ -77,11 +77,14 @@ create table if not exists public.folders (
   id          uuid primary key,
   project_id  uuid not null references public.projects(id) on delete cascade,
   name        text not null,
+  parent_id   uuid, -- carpeta padre (null = raíz). Sin FK: la app tolera padres ausentes.
   created_by  uuid references auth.users(id),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   deleted_at  timestamptz
 );
+-- v1.1: subcarpetas (para bases creadas antes de esta versión)
+alter table public.folders add column if not exists parent_id uuid;
 create index if not exists folders_updated_at_idx on public.folders (updated_at);
 create index if not exists folders_project_idx on public.folders (project_id);
 

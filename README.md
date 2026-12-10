@@ -94,10 +94,9 @@ ZIP automáticamente. No requiere VPS mientras esté en la misma red.
 ```
 OT-2026-015_Subestacion_Norte_20261209-1530.zip
 └── OT-2026-015_Subestacion_Norte/
-    ├── General/                       ← fotos sin subcarpeta
-    │   └── OT-2026-015_20261209-143210_jperez_a1b2c3d4.jpg
+    ├── OT-2026-015_20261209-143210_jperez_a1b2c3d4.jpg   ← fotos de la raíz
     ├── Tramo_1/
-    ├── Poste_15/
+    │   └── Poste_15/                  ← subcarpetas anidadas
     ├── reporte_fotos.csv              ← se abre en Excel (fecha, autor, GPS, nota, SHA-256…)
     └── _ncenergy_manifest.json        ← permite re-importar en otro celular
 ```
@@ -116,7 +115,7 @@ Supabase para todos) y el **id de cada foto y subcarpeta**.
 | El proyecto aún no está en tu celular | Se crea desde el manifest (mismo id). |
 | **Foto repetida** | Se omite (mismo id o misma imagen por SHA-256). Puedes importar el mismo ZIP dos veces sin problema. |
 | **Foto alterada** | Si el SHA-256 no coincide con el manifest, NO se importa (evidencia íntegra). |
-| ZIP genérico (no hecho por la app) | Importa todas las imágenes; las carpetas del ZIP pasan a ser subcarpetas. |
+| ZIP genérico (no hecho por la app) | Importa todas las imágenes; las carpetas del ZIP (también anidadas) pasan a ser subcarpetas. |
 
 Para recibir el ZIP: WhatsApp, correo, Drive, AirDrop / Quick Share, cable…
 luego menú ⋮ → **Importar ZIP**.

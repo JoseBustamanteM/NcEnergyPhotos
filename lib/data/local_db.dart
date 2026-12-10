@@ -10,7 +10,7 @@ class LocalDb {
   LocalDb._(this.db);
   final Database db;
 
-  static const _version = 1;
+  static const _version = 2;
 
   static Future<LocalDb> open(String path, {DatabaseFactory? factory}) async {
     final f = factory ?? databaseFactory;
@@ -20,6 +20,10 @@ class LocalDb {
         version: _version,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, v) => _create(db),
+        onUpgrade: (db, from, to) async {
+          // v2: carpetas anidadas.
+          if (from < 2) await db.execute('ALTER TABLE folders ADD COLUMN parent_id TEXT');
+        },
       ),
     );
     return LocalDb._(db);
@@ -47,6 +51,7 @@ class LocalDb {
       CREATE TABLE folders(
         id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        parent_id TEXT,
         name TEXT NOT NULL,
         created_by TEXT,
         created_at TEXT NOT NULL,
@@ -187,11 +192,22 @@ class LocalDb {
     return r.isEmpty ? null : Folder.fromLocal(r.first);
   }
 
-  Future<Folder?> folderByName(String projectId, String name) async {
+  /// Carpeta con ese nombre dentro de [parentId] (null = raíz del proyecto).
+  Future<Folder?> folderByName(String projectId, String name, {String? parentId}) async {
     final r = await db.query('folders',
-        where: 'project_id = ? AND lower(name) = lower(?) AND deleted_at IS NULL',
-        whereArgs: [projectId, name.trim()]);
+        where: 'project_id = ? AND lower(name) = lower(?) AND deleted_at IS NULL AND '
+            '${parentId == null ? 'parent_id IS NULL' : 'parent_id = ?'}',
+        whereArgs: [projectId, name.trim(), ?parentId]);
     return r.isEmpty ? null : Folder.fromLocal(r.first);
+  }
+
+  /// Fotos locales por carpeta (clave null = raíz del proyecto).
+  Future<Map<String?, int>> photoCountsByFolder(String projectId) async {
+    final r = await db.rawQuery('''
+      SELECT folder_id, COUNT(*) AS n FROM photos
+      WHERE project_id = ? AND deleted_at IS NULL AND local_path IS NOT NULL
+      GROUP BY folder_id''', [projectId]);
+    return {for (final m in r) m['folder_id'] as String?: (m['n'] as int?) ?? 0};
   }
 
   Future<void> upsertFolder(Folder f) => db.insert('folders', f.toLocal(),
@@ -261,6 +277,13 @@ class LocalDb {
     if (existing.dirty) return;
     final merged = p.toLocal()..['local_path'] = existing.localPath;
     await db.update('photos', merged, where: 'id = ?', whereArgs: [p.id]);
+  }
+
+  /// Todas las fotos de un proyecto (locales y remotas, sin borrar).
+  Future<List<Photo>> allProjectPhotos(String projectId) async {
+    final r = await db.query('photos',
+        where: 'project_id = ? AND deleted_at IS NULL', whereArgs: [projectId]);
+    return r.map(Photo.fromLocal).toList();
   }
 
   Future<List<Photo>> trash() async {

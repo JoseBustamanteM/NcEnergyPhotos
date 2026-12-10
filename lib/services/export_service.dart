@@ -36,8 +36,9 @@ class ExportResult {
 ///
 /// PRJ-001_Subestacion_Norte_20261209-1530.zip
 ///  └── PRJ-001_Subestacion_Norte/
-///       ├── General/            (fotos sin subcarpeta)
-///       ├── Tramo_1/ ...
+///       ├── *.jpg               (fotos de la raíz del proyecto)
+///       ├── Tramo_1/
+///       │    └── Poste_15/ ...  (carpetas anidadas)
 ///       ├── reporte_fotos.csv   (Excel: fecha, GPS, autor, nota, SHA-256…)
 ///       └── _ncenergy_manifest.json  (para re-importar en otro celular)
 class ExportService {
@@ -71,8 +72,8 @@ class ExportService {
     }
 
     final root = projectFolderName(project.code, project.name);
-    final folderDirNames = _folderDirNames(folders);
-    final folderById = {for (final f in folders) f.id: f};
+    final tree = FolderTree(folders);
+    final folderDirs = _folderDirPaths(tree);
 
     final entries = <_ZipEntry>[];
     final manifestPhotos = <Map<String, Object?>>[];
@@ -91,19 +92,22 @@ class ExportService {
         missing++;
         continue;
       }
-      final dirName = (ph.folderId != null ? folderDirNames[ph.folderId] : null) ?? kRootFolderName;
-      var zipPath = '$root/$dirName/${ph.fileName}';
-      // Evita nombres repetidos dentro del ZIP.
+      final dirPath = ph.folderId != null ? folderDirs[ph.folderId] : null;
+      final dir = dirPath == null ? root : '$root/$dirPath';
+      var zipPath = '$dir/${ph.fileName}';
+      // Evita nombres repetidos dentro del ZIP (y choques con CSV/manifest).
       var i = 2;
-      while (!usedNames.add(zipPath.toLowerCase())) {
-        zipPath = '$root/$dirName/${p.basenameWithoutExtension(ph.fileName)}_$i${p.extension(ph.fileName)}';
+      while (!usedNames.add(zipPath.toLowerCase()) ||
+          zipPath == '$root/$kCsvFileName' ||
+          zipPath == '$root/$kManifestFileName') {
+        zipPath = '$dir/${p.basenameWithoutExtension(ph.fileName)}_$i${p.extension(ph.fileName)}';
         i++;
       }
       entries.add(_ZipEntry(file.path, zipPath));
       manifestPhotos.add(ph.toManifest(zipPath));
       csvRows.add([
         p.posix.basename(zipPath),
-        ph.folderId != null ? (folderById[ph.folderId]?.name ?? '') : kRootFolderName,
+        ph.folderId != null ? tree.pathName(ph.folderId) : '(raíz)',
         fmtDateTime(ph.takenAt),
         ph.authorName,
         ph.latitude?.toStringAsFixed(7),
@@ -154,21 +158,28 @@ class ExportService {
     return ExportResult(File(zipPath), entries.length, missing);
   }
 
-  /// Nombres de carpeta seguros y únicos (dos subcarpetas podrían quedar
-  /// con el mismo nombre al quitar caracteres especiales).
-  Map<String, String> _folderDirNames(List<Folder> folders) {
-    final used = <String>{kRootFolderName.toLowerCase()};
+  /// Ruta relativa segura de cada carpeta ("Tramo_1/Poste_15"). Los nombres
+  /// se hacen únicos entre hermanas (dos carpetas podrían quedar iguales al
+  /// quitar caracteres especiales).
+  Map<String, String> _folderDirPaths(FolderTree tree) {
     final out = <String, String>{};
-    for (final f in folders) {
-      var name = safeName(f.name);
-      var candidate = name;
-      var i = 2;
-      while (!used.add(candidate.toLowerCase())) {
-        candidate = '${name}_$i';
-        i++;
+    void walk(String? parentId, String prefix) {
+      final used = <String>{};
+      for (final f in tree.children(parentId)) {
+        final base = safeName(f.name);
+        var candidate = base;
+        var i = 2;
+        while (!used.add(candidate.toLowerCase())) {
+          candidate = '${base}_$i';
+          i++;
+        }
+        final path = prefix.isEmpty ? candidate : '$prefix/$candidate';
+        out[f.id] = path;
+        walk(f.id, path);
       }
-      out[f.id] = candidate;
     }
+
+    walk(null, '');
     return out;
   }
 }

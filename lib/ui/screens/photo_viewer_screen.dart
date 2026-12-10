@@ -25,6 +25,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   late final PageController _page = PageController(initialPage: widget.initialIndex);
   late final List<Photo> _photos = [...widget.photos];
   late int _index = widget.initialIndex;
+  late final FolderTree _tree = FolderTree(widget.folders);
   bool _showInfo = true;
 
   AppServices get _s => context.read<AppServices>();
@@ -75,9 +76,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     if (_photos.isEmpty) return const Scaffold();
     final ph = _current;
     final canEdit = context.watch<AuthService>().profile?.canEditPhotoBy(ph.authorId) ?? false;
-    final folderName = ph.folderId == null
-        ? 'General'
-        : (widget.folders.where((f) => f.id == ph.folderId).firstOrNull?.name ?? '');
+    final folderName = ph.folderId == null ? 'Raíz del proyecto' : _tree.pathName(ph.folderId);
 
     return Scaffold(
       backgroundColor: Colors.black,

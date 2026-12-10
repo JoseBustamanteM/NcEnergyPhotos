@@ -3,6 +3,16 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.1.0
+
+- Carpetas tipo explorador: carpetas amarillas, entras a una carpeta, agregas fotos ahí y vuelves atrás hasta la carpeta principal del proyecto.
+- Subcarpetas dentro de subcarpetas, con ruta visible arriba (toca cualquier parte de la ruta para volver).
+- Mover fotos a cualquier carpeta desde un árbol de carpetas.
+- Al eliminar una carpeta puedes conservar sus fotos (suben a la carpeta de arriba) o mandar todo a la papelera.
+- Al eliminar un proyecto, sus fotos van a la papelera en todos los celulares (30 días para recuperarlas). Avisa cuántas fotos no se han exportado.
+- Un administrador puede restaurar desde la papelera las fotos de un proyecto eliminado (el proyecto vuelve también).
+- El ZIP exportado guarda las fotos de la raíz directo en la carpeta del proyecto y respeta las subcarpetas anidadas; al importar se recrean.
+
 ## v1.0.1
 
 - Corregido: la sincronización quedaba girando sin parar y consultaba el servidor continuamente (gasto de batería y datos).
