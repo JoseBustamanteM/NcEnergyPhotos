@@ -41,6 +41,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _s.sync.start());
     if (Platform.isAndroid) WidgetsBinding.instance.addPostFrameCallback((_) => _recoverLostCapture());
   }
 

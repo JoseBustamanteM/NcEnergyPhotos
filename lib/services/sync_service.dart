@@ -21,7 +21,26 @@ enum SyncState { idle, syncing, offline, error }
 ///  2. PULL: baja lo que cambió desde el último cursor (`updated_at`,
 ///     asignado por el servidor) con un margen de seguridad.
 class SyncService extends ChangeNotifier {
-  SyncService(this._client, this._db, this._auth, this._changes);
+  SyncService(this._client, this._db, this._auth, this._changes, {Future<bool> Function()? isOnline})
+      : _isOnline = isOnline ?? _defaultIsOnline;
+
+  final Future<bool> Function() _isOnline;
+
+  static Future<bool> _defaultIsOnline() async {
+    try {
+      final r = await Connectivity().checkConnectivity();
+      return !r.contains(ConnectivityResult.none);
+    } catch (_) {
+      return true; // si no se puede saber, se intenta igual
+    }
+  }
+
+  /// Límite por llamada a Supabase: una red lenta nunca deja la
+  /// sincronización "colgada".
+  static const _callTimeout = Duration(seconds: 30);
+
+  /// Cuántas sincronizaciones completas se han hecho (diagnóstico/pruebas).
+  int completedRuns = 0;
 
   final SupabaseClient _client;
   final LocalDb _db;
@@ -47,7 +66,7 @@ class SyncService extends ChangeNotifier {
   /// Idempotente: se llama al iniciar sesión.
   void start() {
     if (_started) {
-      syncNow();
+      requestSync();
       return;
     }
     _started = true;
@@ -79,19 +98,22 @@ class SyncService extends ChangeNotifier {
     }
     _running = true;
     try {
-      final conn = await Connectivity().checkConnectivity();
-      if (conn.contains(ConnectivityResult.none)) {
+      if (!await _isOnline()) {
         _setState(SyncState.offline);
         return;
       }
       _setState(SyncState.syncing);
       await _auth.refreshProfile();
-      if (!_auth.isLoggedIn) return;
+      if (!_auth.isLoggedIn) {
+        _setState(SyncState.idle);
+        return;
+      }
 
       final pushed = await _push();
       final pulled = await _pull();
       lastSyncAt = DateTime.now();
-      lastError = null;
+      completedRuns++;
+      if (state == SyncState.syncing) lastError = _pushError;
       pending = await _db.pendingCount();
       _setState(SyncState.idle);
       if (pushed + pulled > 0) _changes.bump();
@@ -109,7 +131,10 @@ class SyncService extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------ PUSH
+  String? _pushError;
+
   Future<int> _push() async {
+    _pushError = null;
     var n = 0;
     // Orden importante por las llaves foráneas: proyectos → carpetas → fotos.
     n += await _pushTable('projects', (m) => Project.fromLocal(m).toRemote());
@@ -128,7 +153,7 @@ class SyncService extends ChangeNotifier {
     for (var i = 0; i < rows.length; i += 100) {
       final chunk = rows.sublist(i, (i + 100).clamp(0, rows.length));
       try {
-        await _client.from(table).upsert(chunk.map(toRemote).toList());
+        await _client.from(table).upsert(chunk.map(toRemote).toList()).timeout(_callTimeout);
         for (final r in chunk) {
           await _db.markClean(table, r['id'] as String, r['updated_at'] as String);
         }
@@ -138,7 +163,7 @@ class SyncService extends ChangeNotifier {
         // para no bloquear a los demás.
         for (final r in chunk) {
           try {
-            await _client.from(table).upsert(toRemote(r));
+            await _client.from(table).upsert(toRemote(r)).timeout(_callTimeout);
             await _db.markClean(table, r['id'] as String, r['updated_at'] as String);
             ok++;
           } on PostgrestException catch (e) {
@@ -147,7 +172,7 @@ class SyncService extends ChangeNotifier {
         }
       }
     }
-    if (firstError != null) lastError = firstError;
+    if (firstError != null) _pushError = firstError;
     return ok;
   }
 
@@ -162,7 +187,7 @@ class SyncService extends ChangeNotifier {
       final m = Map<String, Object?>.from(r)..remove('dirty');
       return m;
     }).toList();
-    await _client.from('audit_log').upsert(payload, ignoreDuplicates: true);
+    await _client.from('audit_log').upsert(payload, ignoreDuplicates: true).timeout(_callTimeout);
     for (final r in rows) {
       await _db.markAuditClean(r['id'] as String);
     }
@@ -194,7 +219,8 @@ class SyncService extends ChangeNotifier {
           .gt('updated_at', since.toUtc().toIso8601String())
           .order('updated_at')
           .order('id')
-          .range(from, from + _pageSize - 1);
+          .range(from, from + _pageSize - 1)
+          .timeout(_callTimeout);
       if (rows.isEmpty) break;
       for (final r in rows) {
         await merge(r);
@@ -220,7 +246,8 @@ class SyncService extends ChangeNotifier {
     return s.contains('socket') ||
         s.contains('failed host lookup') ||
         s.contains('connection') ||
-        s.contains('timed out');
+        s.contains('timed out') ||
+        e is TimeoutException;
   }
 
   String _friendly(Object e) {

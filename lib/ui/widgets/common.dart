@@ -54,7 +54,14 @@ class SyncIndicator extends StatelessWidget {
     return IconButton(
       tooltip: tip,
       icon: sync.state == SyncState.syncing
-          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          ? SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: IconTheme.of(context).color ?? Colors.white,
+              ),
+            )
           : Badge(
               isLabelVisible: sync.pending > 0,
               label: Text('${sync.pending}'),

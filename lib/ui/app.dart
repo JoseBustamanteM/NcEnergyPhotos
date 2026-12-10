@@ -56,7 +56,8 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
     if (!auth.isLoggedIn) return const LoginScreen();
-    context.read<AppServices>().sync.start();
+    // La sincronización se inicia UNA vez desde ProjectsScreen.initState
+    // (no aquí: build() se ejecuta muchas veces).
     return const LockGate(child: ProjectsScreen());
   }
 }

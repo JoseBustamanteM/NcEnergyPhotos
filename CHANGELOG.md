@@ -3,6 +3,13 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.0.1
+
+- Corregido: la sincronización quedaba girando sin parar y consultaba el servidor continuamente (gasto de batería y datos).
+- Cada conexión con el servidor tiene ahora un tiempo máximo, para que una red lenta no deje la sincronización colgada.
+- El indicador de sincronización se ve correctamente en modo oscuro.
+- Descarga de la app más liviana.
+
 ## v1.0.0
 
 Primera versión.

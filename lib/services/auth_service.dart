@@ -91,13 +91,21 @@ class AuthService extends ChangeNotifier {
   Future<Profile?> _fetchProfile() async {
     final uid = _client.auth.currentUser?.id;
     if (uid == null) return null;
-    final row = await _client.from('profiles').select().eq('id', uid).maybeSingle();
+    final row = await _client
+        .from('profiles')
+        .select()
+        .eq('id', uid)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 20));
     return row == null ? null : Profile.fromJson(row);
   }
 
   Future<void> _setProfile(Profile p) async {
+    final json = jsonEncode(p.toJson());
+    final changed = _profile == null || jsonEncode(_profile!.toJson()) != json;
     _profile = p;
-    await _settings.setCachedProfile(jsonEncode(p.toJson()));
+    if (!changed) return; // evita redibujar (y re-sincronizar) sin motivo
+    await _settings.setCachedProfile(json);
     notifyListeners();
   }
 

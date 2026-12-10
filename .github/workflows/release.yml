@@ -125,7 +125,9 @@ jobs:
         if: steps.version.outputs.exists == 'false'
         run: |
           flutter pub get
+          # Solo celulares ARM (todos los Android actuales): APK más liviano.
           flutter build apk --release \
+            --target-platform android-arm,android-arm64 \
             --dart-define-from-file=env.json \
             --build-name=${{ steps.version.outputs.version }} \
             --build-number=${{ github.run_number }}
