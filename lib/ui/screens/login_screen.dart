@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../../config.dart';
 import '../../services/auth_service.dart';
 import '../../services/update_service.dart';
-import '../app.dart';
+import '../theme.dart';
 import '../widgets/update_banner.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -66,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             const Icon(
                               Icons.bolt,
                               size: 72,
-                              color: kBrandAmber,
+                              color: NcColors.gold,
                             ),
                             const SizedBox(height: 8),
                             Text(

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/folder.dart';
+import '../theme.dart';
 import '../../models/photo.dart';
 
 class PhotoDetailsResult {
@@ -100,7 +101,7 @@ class _PhotoDetailsSheetState extends State<_PhotoDetailsSheet> {
                       child: Padding(
                         padding: EdgeInsets.only(left: 16.0 * it.depth),
                         child: Row(children: [
-                          const Icon(Icons.folder, size: 18, color: Color(0xFFF6B91B)),
+                          const Icon(Icons.folder, size: 18, color: kFolderYellow),
                           const SizedBox(width: 8),
                           Flexible(child: Text(it.folder.name, overflow: TextOverflow.ellipsis)),
                         ]),

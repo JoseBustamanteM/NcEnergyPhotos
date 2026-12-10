@@ -94,6 +94,23 @@ class SettingsService extends ChangeNotifier {
     }
   }
 
+  /// Último lugar donde se tomaron fotos (para "Seguir donde quedaste").
+  ({String projectId, String? folderId})? get lastPlace {
+    final p = _prefs.getString('last_place_project');
+    if (p == null) return null;
+    return (projectId: p, folderId: _prefs.getString('last_place_folder'));
+  }
+
+  Future<void> setLastPlace(String projectId, String? folderId) async {
+    await _prefs.setString('last_place_project', projectId);
+    if (folderId == null) {
+      await _prefs.remove('last_place_folder');
+    } else {
+      await _prefs.setString('last_place_folder', folderId);
+    }
+    notifyListeners();
+  }
+
   void _set(Future<bool> Function() f) {
     f();
     notifyListeners();

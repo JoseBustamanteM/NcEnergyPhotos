@@ -14,6 +14,7 @@ import '../../services/app_services.dart';
 import '../../services/auth_service.dart';
 import '../../services/data_changes.dart';
 import '../../utils/format.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/folder_picker.dart';
 import '../widgets/photo_details_sheet.dart';
@@ -21,13 +22,17 @@ import 'camera_capture_screen.dart';
 import 'photo_viewer_screen.dart';
 import 'project_form_screen.dart';
 
-const kFolderYellow = Color(0xFFF6B91B);
-
 /// Explorador del proyecto: carpetas amarillas que se abren, fotos de la
 /// carpeta actual y "atrás" para subir un nivel.
 class ProjectDetailScreen extends StatefulWidget {
-  const ProjectDetailScreen({super.key, required this.projectId});
+  const ProjectDetailScreen({super.key, required this.projectId, this.initialFolderId, this.openCamera = false});
   final String projectId;
+
+  /// Carpeta que se abre al entrar (null = raíz).
+  final String? initialFolderId;
+
+  /// Abrir la cámara apenas cargue ("Seguir donde quedaste").
+  final bool openCamera;
 
   @override
   State<ProjectDetailScreen> createState() => _ProjectDetailScreenState();
@@ -41,7 +46,9 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   ProjectStats _stats = const ProjectStats();
 
   /// Carpeta abierta (null = raíz del proyecto).
-  String? _currentId;
+  late String? _currentId = widget.initialFolderId;
+  bool _autoOpened = false;
+  bool _selectMode = false;
   String? _tag;
   bool _loading = true;
   int _lastRev = -1;
@@ -50,7 +57,12 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   bool _busy = false;
 
   AppServices get _s => context.read<AppServices>();
-  bool get _selecting => _selected.isNotEmpty;
+  bool get _selecting => _selectMode || _selected.isNotEmpty;
+
+  void _endSelection() => setState(() {
+        _selected.clear();
+        _selectMode = false;
+      });
   Folder? get _currentFolder => _currentId == null ? null : _tree.byId[_currentId];
 
   Future<void> _load() async {
@@ -86,6 +98,15 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
       _loading = false;
       _selected.removeWhere((id) => !photos.any((p) => p.id == id));
     });
+    if (widget.openCamera && !_autoOpened) {
+      _autoOpened = true;
+      final profile = context.read<AuthService>().profile;
+      if (project.status == ProjectStatus.activo && (profile?.canCapture ?? false)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _capture();
+        });
+      }
+    }
   }
 
   /// Recuerda el padre de cada carpeta visitada (para subir si se borra).
@@ -95,6 +116,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     if (folderId != null) _deletedParent[folderId] = _tree.byId[folderId]?.parentId;
     setState(() {
       _currentId = folderId;
+      _selectMode = false;
       _selected.clear();
       _photos = [];
       _loading = true;
@@ -124,21 +146,20 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_selecting) {
-          setState(_selected.clear);
+          _endSelection();
         } else {
           _open(_currentFolder?.parentId);
         }
       },
       child: Scaffold(
-        appBar: _selecting
-            ? _selectionBar(profile.canCapture)
-            : _normalBar(project, profile.canManageProjects, profile.canCapture),
+        appBar: _selecting ? _selectionBar(profile.canCapture) : null,
         body: Column(
           children: [
-            _breadcrumb(project),
+            if (!_selecting) _header(project, profile.canManageProjects, canCapture),
             if (_stats.remoteOnlyCount > 0 && _currentId == null)
               MaterialBanner(
-                leading: const Icon(Icons.devices_other),
+                backgroundColor: NcColors.surface,
+                leading: const Icon(Icons.devices_other, color: NcColors.gold),
                 content: Text('Hay ${_stats.remoteOnlyCount} fotos de este proyecto en otros equipos. '
                     'Pídeles el ZIP y usa "Importar ZIP" para juntarlas aquí.'),
                 actions: const [SizedBox.shrink()],
@@ -146,14 +167,14 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
             if (project.status != ProjectStatus.activo)
               Container(
                 width: double.infinity,
-                color: Colors.blueGrey.withValues(alpha: 0.15),
-                padding: const EdgeInsets.all(8),
+                color: NcColors.surfaceHigh,
+                padding: const EdgeInsets.all(10),
                 child: Text('Proyecto ${project.status.label.toLowerCase()}: no se pueden agregar fotos.',
-                    textAlign: TextAlign.center),
+                    textAlign: TextAlign.center, style: const TextStyle(color: NcColors.muted)),
               ),
             if (_tag != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: InputChip(
@@ -169,93 +190,191 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
             Expanded(child: _content(canCapture)),
           ],
         ),
-        floatingActionButton: canCapture && !_selecting
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  FloatingActionButton.small(
-                    heroTag: 'gallery',
-                    tooltip: 'Agregar desde galería',
-                    onPressed: _busy ? null : _fromGallery,
-                    child: const Icon(Icons.photo_library_outlined),
-                  ),
-                  const SizedBox(height: 12),
-                  FloatingActionButton.large(
-                    heroTag: 'camera',
-                    tooltip: 'Tomar foto',
-                    onPressed: _busy ? null : _capture,
-                    child: _busy ? const CircularProgressIndicator() : const Icon(Icons.photo_camera, size: 36),
-                  ),
-                ],
-              )
-            : null,
+        bottomNavigationBar: canCapture && !_selecting ? _captureBar() : null,
       ),
     );
   }
 
-  PreferredSizeWidget _normalBar(Project project, bool isAdmin, bool canCapture) {
+  /// Barra superior negra: atrás (con el nombre de la carpeta de arriba),
+  /// acciones, y el nombre de la carpeta con su icono amarillo.
+  Widget _header(Project project, bool isAdmin, bool canCapture) {
     final folder = _currentFolder;
-    return AppBar(
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(folder?.name ?? project.code, overflow: TextOverflow.ellipsis),
-          Text(folder == null ? project.name : project.code,
-              style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
-        ],
+    final parentLabel = folder == null
+        ? 'Proyectos'
+        : (folder.parentId != null && _tree.byId.containsKey(folder.parentId)
+            ? _tree.byId[folder.parentId]!.name
+            : project.code);
+    final ancestors = _tree.ancestry(_currentId);
+    final photoTotal = _currentId == null ? _stats.localCount : _totalPhotos(_currentId!);
+    final pendingUp = _photos.where((p) => p.dirty).length;
+    final info = [
+      if (folder == null) project.name,
+      '$photoTotal ${photoTotal == 1 ? 'foto' : 'fotos'}',
+      if (pendingUp > 0) '$pendingUp por subir',
+    ].join(' · ');
+    return Container(
+      decoration: const BoxDecoration(
+        color: NcColors.black,
+        border: Border(bottom: BorderSide(color: NcColors.gold, width: 2)),
       ),
-      actions: [
-        if (canCapture)
-          IconButton(
-            tooltip: 'Nueva carpeta aquí',
-            icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: _newFolder,
-          ),
-        IconButton(
-          tooltip: 'Exportar proyecto (ZIP)',
-          icon: const Icon(Icons.ios_share),
-          onPressed: _stats.localCount == 0 ? null : () => _export(),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: NcColors.gold,
+                    minimumSize: const Size(44, 44),
+                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.arrow_back_ios_new, size: 20),
+                  label: Text(parentLabel, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              const Spacer(),
+              if (canCapture)
+                IconButton(
+                  tooltip: 'Nueva carpeta aquí',
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  onPressed: _newFolder,
+                ),
+              IconButton(
+                tooltip: 'Exportar proyecto (ZIP)',
+                icon: const Icon(Icons.ios_share),
+                onPressed: _stats.localCount == 0 ? null : () => _export(),
+              ),
+              _menu(project, isAdmin),
+            ]),
+            if (ancestors.length > 1)
+              SizedBox(
+                height: 32,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (final (i, part) in [
+                      (id: null as String?, label: project.code),
+                      for (final f in ancestors.take(ancestors.length - 1)) (id: f.id, label: f.name),
+                    ].indexed) ...[
+                      if (i > 0) const Icon(Icons.chevron_right, size: 18, color: NcColors.muted),
+                      InkWell(
+                        onTap: () => _open(part.id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          child: Text(part.label, style: const TextStyle(color: NcColors.goldSoft)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Row(children: [
+                Icon(folder == null ? Icons.home_work_outlined : Icons.folder,
+                    size: 40, color: folder == null ? NcColors.text : kFolderYellow),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(folder?.name ?? project.code,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 30, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+                    Text(info,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, color: NcColors.goldSoft)),
+                  ]),
+                ),
+              ]),
+            ),
+          ]),
         ),
-        PopupMenuButton<String>(
-          onSelected: (v) async {
-            switch (v) {
-              case 'tag':
-                await _pickTagFilter();
-              case 'info':
-                _showInfo(project);
-              case 'edit':
-                await Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => ProjectFormScreen(project: project)));
-              case 'delete':
-                await _deleteProject(project);
-            }
-          },
-          itemBuilder: (_) => [
-            PopupMenuItem(
-                value: 'tag',
-                child: ListTile(
-                    leading: const Icon(Icons.label_outline),
-                    title: Text(_tag == null ? 'Filtrar por etiqueta' : 'Etiqueta: $_tag'))),
-            const PopupMenuItem(
-                value: 'info', child: ListTile(leading: Icon(Icons.info_outline), title: Text('Información'))),
-            if (isAdmin) ...[
-              const PopupMenuItem(
-                  value: 'edit',
-                  child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Editar / cambiar estado'))),
-              const PopupMenuItem(
-                  value: 'delete',
-                  child: ListTile(leading: Icon(Icons.delete_forever_outlined), title: Text('Eliminar proyecto'))),
-            ],
-          ],
-        ),
-      ],
+      ),
     );
   }
+
+  Widget _menu(Project project, bool isAdmin) => PopupMenuButton<String>(
+        tooltip: 'Más opciones',
+        onSelected: (v) async {
+          switch (v) {
+            case 'select':
+              setState(() => _selectMode = true);
+            case 'gallery':
+              await _fromGallery();
+            case 'tag':
+              await _pickTagFilter();
+            case 'info':
+              _showInfo(project);
+            case 'edit':
+              await Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => ProjectFormScreen(project: project)));
+            case 'delete':
+              await _deleteProject(project);
+          }
+        },
+        itemBuilder: (_) => [
+          if (_photos.isNotEmpty)
+            const PopupMenuItem(
+                value: 'select', child: ListTile(leading: Icon(Icons.checklist), title: Text('Seleccionar fotos'))),
+          PopupMenuItem(
+              value: 'tag',
+              child: ListTile(
+                  leading: const Icon(Icons.label_outline),
+                  title: Text(_tag == null ? 'Filtrar por etiqueta' : 'Etiqueta: $_tag'))),
+          const PopupMenuItem(
+              value: 'info', child: ListTile(leading: Icon(Icons.info_outline), title: Text('Información'))),
+          if (isAdmin) ...[
+            const PopupMenuItem(
+                value: 'edit',
+                child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Editar / cambiar estado'))),
+            const PopupMenuItem(
+                value: 'delete',
+                child: ListTile(leading: Icon(Icons.delete_forever_outlined), title: Text('Eliminar proyecto'))),
+          ],
+        ],
+      );
+
+  /// Botón grande "Tomar fotos aquí" + galería, siempre a mano abajo.
+  Widget _captureBar() => Container(
+        decoration: const BoxDecoration(
+          color: NcColors.surface,
+          border: Border(top: BorderSide(color: NcColors.line)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                width: double.infinity,
+                height: 62,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _capture,
+                  style: FilledButton.styleFrom(textStyle: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: NcColors.onGold))
+                      : const Icon(Icons.photo_camera_outlined, size: 26),
+                  label: const Text('Tomar fotos aquí'),
+                ),
+              ),
+              TextButton(
+                onPressed: _busy ? null : _fromGallery,
+                child: const Text('o agregar desde la galería', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
+        ),
+      );
 
   PreferredSizeWidget _selectionBar(bool canEdit) => AppBar(
-        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_selected.clear)),
-        title: Text('${_selected.length} seleccionadas'),
+        leading: IconButton(icon: const Icon(Icons.close), onPressed: _endSelection),
+        title: Text(_selected.isEmpty ? 'Toca las fotos' : '${_selected.length} seleccionadas'),
         actions: [
           IconButton(
             tooltip: 'Seleccionar todo',
@@ -265,114 +384,96 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
           IconButton(
             tooltip: 'Compartir como ZIP',
             icon: const Icon(Icons.ios_share),
-            onPressed: () => _export(only: {..._selected}),
+            onPressed: _selected.isEmpty ? null : () => _export(only: {..._selected}),
           ),
           if (canEdit) ...[
             IconButton(
               tooltip: 'Mover a carpeta',
               icon: const Icon(Icons.drive_file_move_outline),
-              onPressed: _moveSelected,
+              onPressed: _selected.isEmpty ? null : _moveSelected,
             ),
             IconButton(
               tooltip: 'Enviar a papelera',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _trashSelected,
+              onPressed: _selected.isEmpty ? null : _trashSelected,
             ),
           ],
         ],
       );
 
-  /// Ruta "PRJ › Tramo 1 › Poste 15"; cada parte se puede tocar.
-  Widget _breadcrumb(Project project) {
-    final parts = <({String? id, String label})>[
-      (id: null, label: project.code),
-      for (final f in _tree.ancestry(_currentId)) (id: f.id, label: f.name),
-    ];
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      height: 44,
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: scheme.outlineVariant))),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        reverse: false,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        itemCount: parts.length,
-        separatorBuilder: (_, _) => Icon(Icons.chevron_right, size: 18, color: scheme.outline),
-        itemBuilder: (_, i) {
-          final last = i == parts.length - 1;
-          return Center(
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                foregroundColor: last ? scheme.onSurface : scheme.primary,
-              ),
-              icon: Icon(i == 0 ? Icons.home_work_outlined : Icons.folder, size: 18,
-                  color: i == 0 ? null : kFolderYellow),
-              label: Text(parts[i].label,
-                  style: TextStyle(fontWeight: last ? FontWeight.bold : FontWeight.normal)),
-              onPressed: last ? null : () => _open(parts[i].id),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Widget _content(bool canCapture) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     final folders = _tag == null ? _tree.children(_currentId) : const <Folder>[];
-    if (folders.isEmpty && _photos.isEmpty) {
+    if (folders.isEmpty && _photos.isEmpty && !canCapture) {
       return EmptyState(
         icon: _currentId == null ? Icons.photo_camera_outlined : Icons.folder_open,
         title: _tag != null
             ? 'Sin fotos con la etiqueta "$_tag" aquí'
             : (_currentId == null ? 'Proyecto vacío' : 'Carpeta vacía'),
-        subtitle: canCapture && _tag == null
-            ? 'Toca la cámara para tomar fotos aquí, o crea una carpeta.'
-            : null,
-        action: canCapture && _tag == null
-            ? OutlinedButton.icon(
-                onPressed: _newFolder,
-                icon: const Icon(Icons.create_new_folder_outlined),
-                label: const Text('Nueva carpeta'),
-              )
-            : null,
       );
     }
     final width = MediaQuery.of(context).size.width;
-    final columns = (width / 130).floor().clamp(3, 8);
+    final columns = (width / 95).floor().clamp(4, 10);
     final cache = (width / columns * MediaQuery.of(context).devicePixelRatio).round();
+    final here = _currentFolder?.name ?? _project!.code;
 
     return CustomScrollView(
       slivers: [
-        if (folders.isNotEmpty) ...[
-          _sectionTitle('Carpetas'),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 130,
-                mainAxisExtent: 128,
-                crossAxisSpacing: 4,
-                mainAxisSpacing: 4,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (_, i) => _FolderTile(
-                  folder: folders[i],
-                  photoCount: _totalPhotos(folders[i].id),
-                  subfolderCount: _tree.children(folders[i].id).length,
-                  onTap: () => _open(folders[i].id),
-                  onLongPress: canCapture ? () => _folderActions(folders[i]) : null,
-                ),
-                childCount: folders.length,
-              ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          sliver: SliverList.separated(
+            itemCount: folders.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, i) => _FolderRow(
+              folder: folders[i],
+              photoCount: _totalPhotos(folders[i].id),
+              subfolderCount: _tree.children(folders[i].id).length,
+              onTap: () => _open(folders[i].id),
+              onMore: canCapture ? () => _folderActions(folders[i]) : null,
             ),
           ),
-        ],
-        if (_photos.isNotEmpty) ...[
-          _sectionTitle('Fotos (${_photos.length})'),
+        ),
+        if (canCapture && _tag == null)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
+            padding: EdgeInsets.fromLTRB(16, folders.isEmpty ? 0 : 8, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: _DashedButton(label: '+ Nueva carpeta aquí', onTap: _newFolder),
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 8, 8),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  _photos.isEmpty ? 'Fotos de $here' : 'Fotos de $here (${_photos.length})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (_photos.isNotEmpty)
+                TextButton(onPressed: () => setState(() => _selectMode = true), child: const Text('Seleccionar')),
+            ]),
+          ),
+        ),
+        if (_photos.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: Text(
+                _tag != null
+                    ? 'No hay fotos con la etiqueta "$_tag" aquí.'
+                    : (canCapture
+                        ? 'Aún no hay fotos aquí. Toca «Tomar fotos aquí» para empezar.'
+                        : 'Aún no hay fotos aquí.'),
+                style: const TextStyle(color: NcColors.muted),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             sliver: SliverGrid(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
@@ -380,24 +481,15 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                 crossAxisSpacing: 4,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, i) => _photoTile(i, cache),
+                (_, i) => ClipRRect(borderRadius: BorderRadius.circular(8), child: _photoTile(i, cache)),
                 childCount: _photos.length,
               ),
             ),
           ),
-        ],
-        const SliverToBoxAdapter(child: SizedBox(height: 140)),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
   }
-
-  Widget _sectionTitle(String text) => SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: Text(text,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.outline)),
-        ),
-      );
 
   Widget _photoTile(int i, int cache) {
     final ph = _photos[i];
@@ -427,7 +519,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
               cacheWidth: cache,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => const ColoredBox(
-                color: Colors.black12,
+                color: NcColors.surface,
                 child: Icon(Icons.broken_image_outlined),
               ),
             ),
@@ -446,10 +538,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
             ),
           if (_selecting)
             Container(
-              color: selected ? Colors.blue.withValues(alpha: 0.35) : Colors.transparent,
+              color: selected ? NcColors.gold.withValues(alpha: 0.35) : Colors.black26,
               alignment: Alignment.topRight,
               padding: const EdgeInsets.all(4),
-              child: Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked, color: Colors.white),
+              child: Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: selected ? NcColors.gold : Colors.white),
             ),
         ],
       ),
@@ -462,6 +555,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   Set<String> _cameraTags = {};
 
   Future<void> _capture() async {
+    await _s.settings.setLastPlace(widget.projectId, _currentId);
+    if (!mounted) return;
     if (!_s.settings.useSystemCamera) {
       final project = _project!;
       final folder = _currentFolder;
@@ -601,7 +696,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
         subject: '${project.code} - ${project.name} (${result.photoCount} fotos)',
         sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
       ));
-      if (only != null && mounted) setState(_selected.clear);
+      if (only != null && mounted) _endSelection();
     } catch (e) {
       if (mounted) showSnack(context, 'Error al exportar: $e', error: true);
     }
@@ -686,7 +781,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
       await _s.photos.updatePhoto(ph, folder: toFolder, moveToRoot: toFolder == null);
     }
     if (mounted) {
-      setState(_selected.clear);
+      _endSelection();
       showSnack(context, '${photos.length} fotos movidas a "${toFolder?.name ?? _project!.code}"');
     }
   }
@@ -702,7 +797,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     }
     if (!mounted) return;
     await _s.photos.moveToTrash(_editableSelected());
-    if (mounted) setState(_selected.clear);
+    if (mounted) _endSelection();
   }
 
   Future<void> _pickTagFilter() async {
@@ -786,47 +881,82 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   }
 }
 
-class _FolderTile extends StatelessWidget {
-  const _FolderTile({
+class _FolderRow extends StatelessWidget {
+  const _FolderRow({
     required this.folder,
     required this.photoCount,
     required this.subfolderCount,
     required this.onTap,
-    this.onLongPress,
+    this.onMore,
   });
 
   final Folder folder;
   final int photoCount;
   final int subfolderCount;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final info = [
       '$photoCount ${photoCount == 1 ? 'foto' : 'fotos'}',
       if (subfolderCount > 0) '$subfolderCount ${subfolderCount == 1 ? 'carpeta' : 'carpetas'}',
     ].join(' · ');
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        child: Column(
-          children: [
-            const Icon(Icons.folder, size: 68, color: kFolderYellow),
-            Text(folder.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.15)),
-            const SizedBox(height: 2),
-            Text(info, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
-          ],
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onMore,
+        child: SizedBox(
+          height: 66,
+          child: Row(children: [
+            const SizedBox(width: 14),
+            const Icon(Icons.folder, size: 36, color: kFolderYellow),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(folder.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  Text(info, style: const TextStyle(fontSize: 13, color: NcColors.muted)),
+                ],
+              ),
+            ),
+            if (onMore != null)
+              IconButton(
+                tooltip: 'Opciones de la carpeta',
+                icon: const Icon(Icons.more_vert, color: NcColors.muted),
+                onPressed: onMore,
+              ),
+            const Icon(Icons.chevron_right, color: NcColors.muted),
+            const SizedBox(width: 8),
+          ]),
         ),
       ),
+    );
+  }
+}
+
+class _DashedButton extends StatelessWidget {
+  const _DashedButton({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+        foregroundColor: NcColors.goldSoft,
+        side: const BorderSide(color: NcColors.line, width: 1.5),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+      child: Text(label),
     );
   }
 }

@@ -35,6 +35,13 @@ class AuthService extends ChangeNotifier {
     });
   }
 
+  /// Solo para pruebas de pantallas.
+  @visibleForTesting
+  void debugSetProfile(Profile p) {
+    _profile = p;
+    notifyListeners();
+  }
+
   final SupabaseClient _client;
   final SettingsService _settings;
   late final StreamSubscription<AuthState> _sub;

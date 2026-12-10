@@ -16,7 +16,7 @@ class AppConfig {
 
   /// Versión mostrada si no se puede leer la del paquete (la real viene de
   /// pubspec.yaml vía package_info_plus).
-  static const appVersion = '1.2.0';
+  static const appVersion = '1.3.0';
 
   /// Repositorio de GitHub donde se publican las versiones (Releases).
   static const githubRepo = String.fromEnvironment(

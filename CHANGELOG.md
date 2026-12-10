@@ -3,6 +3,17 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.3.0
+
+Nuevo diseño con los colores de NC Energy: negro con amarillo suave, que no cansa la vista.
+
+- Inicio: botón grande "Seguir en …" que abre la cámara directo en la última carpeta donde trabajaste.
+- Proyectos en tarjetas grandes; se ve de un vistazo cuáles tienen fotos sin exportar.
+- Barra inferior con Proyectos, Cámara (botón central) y Pendientes.
+- Nueva pantalla Pendientes: lo que falta subir a la nube y las fotos sin respaldar, con botones para exportar ZIP o pasar al PC.
+- Carpetas en lista con filas grandes, fáciles de tocar con guantes; botón "Tomar fotos aquí" siempre abajo.
+- Cámara: Antes / Durante / Después como botones grandes en un panel bajo la imagen, sin tapar lo que fotografías.
+
 ## v1.2.0
 
 - Nueva cámara dentro de la app con ráfaga: tomas todas las fotos seguidas, sin que se detenga a preguntar después de cada una.

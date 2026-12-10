@@ -5,28 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NC Energy Fotos · Descargar</title>
 <meta name="description" content="Descarga la app NC Energy Fotos para Android.">
-<meta name="theme-color" content="#0B3D91">
+<meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
 <style>
   :root {
-    --blue: #0B3D91;
-    --blue-soft: #e8eef9;
-    --amber: #F5A300;
-    --bg: #f4f6f9;
-    --card: #ffffff;
-    --text: #1b1f24;
-    --muted: #5b6573;
-    --border: #e1e5eb;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f141b;
-      --card: #171e27;
-      --text: #e8ecf1;
-      --muted: #9aa5b4;
-      --border: #273140;
-      --blue-soft: #1b2a44;
-    }
+    color-scheme: dark;
+    --blue: #000000;
+    --blue-soft: #2A2412;
+    --amber: #E2B84A;
+    --bg: #0B0B0C;
+    --card: #17181A;
+    --text: #ECEAE4;
+    --muted: #A3A6AB;
+    --border: #2A2C30;
   }
   * { box-sizing: border-box; }
   body {
@@ -74,18 +65,16 @@
   .btn:active { transform: translateY(0); }
   .meta { color: var(--muted); font-size: 14px; margin-top: 12px; min-height: 21px; }
   .badge {
-    display: inline-block; background: var(--blue-soft); color: var(--blue);
+    display: inline-block; background: var(--blue-soft); color: var(--amber);
     font-weight: 600; font-size: 13px; padding: 3px 10px; border-radius: 99px;
     margin-bottom: 14px;
   }
-  @media (prefers-color-scheme: dark) { .badge { color: #9bb8ef; } }
   .notice {
     display: none;
-    background: #fff4d6; color: #5a4100;
-    border: 1px solid #f1d58a;
+    background: #2A2412; color: #E8C976;
+    border: 1px solid #4A3E1C;
     border-radius: 10px; padding: 12px 14px; margin-top: 18px; text-align: left; font-size: 15px;
   }
-  @media (prefers-color-scheme: dark) { .notice { background: #3a2f12; color: #f6dc97; border-color: #5c4a1a; } }
   h2 { font-size: 20px; margin: 0 0 14px; }
   ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
   ol.steps li {
@@ -96,7 +85,7 @@
     content: counter(s);
     position: absolute; left: 0; top: -2px;
     width: 30px; height: 30px; border-radius: 50%;
-    background: var(--blue); color: #fff; font-weight: 700; font-size: 15px;
+    background: var(--amber); color: #17130A; font-weight: 700; font-size: 15px;
     display: flex; align-items: center; justify-content: center;
   }
   .split { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; }

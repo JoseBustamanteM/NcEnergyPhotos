@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/folder.dart';
+import '../theme.dart';
 
-const _folderYellow = Color(0xFFF6B91B);
+const _folderYellow = kFolderYellow;
 
 /// Muestra el árbol de carpetas y devuelve la elegida
 /// (`folderId == null` = raíz del proyecto). Null si se cancela.

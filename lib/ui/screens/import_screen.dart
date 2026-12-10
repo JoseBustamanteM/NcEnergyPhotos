@@ -5,6 +5,7 @@ import '../../models/project.dart';
 import '../../services/app_services.dart';
 import '../../services/import_service.dart';
 import '../../utils/format.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Importa un ZIP (de otro técnico o cualquier ZIP de fotos) a un proyecto.
@@ -149,7 +150,7 @@ class _ImportScreenState extends State<ImportScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               'Atención: el ZIP es de otro proyecto. Las subcarpetas se crearán/emparejarán por nombre.',
-              style: TextStyle(color: Colors.orange.shade800),
+              style: TextStyle(color: NcColors.goldSoft),
             ),
           ),
         const SizedBox(height: 8),
@@ -179,7 +180,7 @@ class _ImportScreenState extends State<ImportScreen> {
       padding: const EdgeInsets.all(24),
       children: [
         Icon(r.errors.isEmpty && r.corrupted == 0 ? Icons.check_circle : Icons.warning_amber,
-            size: 72, color: r.errors.isEmpty && r.corrupted == 0 ? Colors.green : Colors.orange),
+            size: 72, color: r.errors.isEmpty && r.corrupted == 0 ? NcColors.ok : NcColors.gold),
         const SizedBox(height: 16),
         Text('Importación terminada', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 16),
@@ -189,12 +190,12 @@ class _ImportScreenState extends State<ImportScreen> {
           ListTile(leading: const Icon(Icons.create_new_folder), title: Text('${r.foldersCreated} subcarpetas creadas')),
         if (r.corrupted > 0)
           ListTile(
-            leading: const Icon(Icons.gpp_bad, color: Colors.red),
+            leading: const Icon(Icons.gpp_bad, color: NcColors.error),
             title: Text('${r.corrupted} alteradas o dañadas (no importadas)'),
           ),
         if (r.errors.isNotEmpty)
           ExpansionTile(
-            leading: const Icon(Icons.error_outline, color: Colors.red),
+            leading: const Icon(Icons.error_outline, color: NcColors.error),
             title: Text('${r.errors.length} errores'),
             children: [for (final e in r.errors.take(50)) ListTile(dense: true, title: Text(e))],
           ),

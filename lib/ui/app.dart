@@ -8,30 +8,7 @@ import '../services/auth_service.dart';
 import '../services/settings_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/projects_screen.dart';
-
-const kBrandBlue = Color(0xFF0B3D91);
-const kBrandAmber = Color(0xFFF5A300);
-
-ThemeData buildTheme(Brightness b) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: kBrandBlue,
-    brightness: b,
-    secondary: kBrandAmber,
-  );
-  return ThemeData(
-    colorScheme: scheme,
-    useMaterial3: true,
-    appBarTheme: AppBarTheme(
-      backgroundColor: b == Brightness.light ? kBrandBlue : null,
-      foregroundColor: b == Brightness.light ? Colors.white : null,
-    ),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(
-      backgroundColor: kBrandAmber,
-      foregroundColor: Colors.black,
-    ),
-    inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-  );
-}
+import 'theme.dart';
 
 class NcEnergyApp extends StatelessWidget {
   const NcEnergyApp({super.key});
@@ -41,8 +18,8 @@ class NcEnergyApp extends StatelessWidget {
     return MaterialApp(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      theme: buildTheme(),
+      themeMode: ThemeMode.dark,
       home: const AuthGate(),
     );
   }
@@ -168,7 +145,7 @@ class MissingConfigApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      theme: buildTheme(Brightness.light),
+      theme: buildTheme(),
       home: const Scaffold(
         body: SafeArea(
           child: Padding(

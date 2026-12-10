@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -33,6 +34,35 @@ class AppServices {
     required this.wifi,
     required this.updates,
   });
+
+  /// Solo para pruebas: arma los servicios con piezas ya creadas.
+  @visibleForTesting
+  factory AppServices.forTest({
+    required LocalDb db,
+    required SettingsService settings,
+    required StorageService storage,
+    required DataChanges changes,
+    required AuthService auth,
+    required SyncService sync,
+    required AuditService audit,
+    required PhotoService photos,
+    required ExportService exporter,
+    required ImportService importer,
+  }) =>
+      AppServices._(
+        db: db,
+        settings: settings,
+        storage: storage,
+        changes: changes,
+        auth: auth,
+        sync: sync,
+        audit: audit,
+        photos: photos,
+        exporter: exporter,
+        importer: importer,
+        wifi: WifiServerService(db: db, storage: storage, exporter: () => exporter),
+        updates: UpdateService(),
+      );
 
   final LocalDb db;
   final SettingsService settings;

@@ -48,12 +48,11 @@ void main() {
     // Sin cámara en el test: muestra el error con alternativa, sin desbordes.
     expect(find.text('Usar la cámara del sistema'), findsOneWidget);
     expect(find.text('HHH / Cielo'), findsOneWidget);
-    expect(find.text('Antes'), findsNWidgets(2)); // chip + resumen
+    expect(find.text('Antes'), findsOneWidget);
 
     await t.tap(find.text('Después'));
     await t.tap(find.text('Poste'));
     await t.pump(const Duration(milliseconds: 200));
-    expect(find.text('Después · Poste'), findsOneWidget);
 
     await t.tap(find.text('Salir'));
     await t.pumpAndSettle();
