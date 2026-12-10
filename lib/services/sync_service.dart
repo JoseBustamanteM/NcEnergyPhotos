@@ -13,8 +13,9 @@ import 'data_changes.dart';
 
 enum SyncState { idle, syncing, offline, error }
 
-/// Sincroniza SOLO metadatos con Supabase (proyectos, subcarpetas, cabeceras
-/// de fotos y auditoría). Las imágenes nunca salen del dispositivo por aquí.
+/// Sincroniza los metadatos con Supabase (proyectos, subcarpetas, cabeceras
+/// de fotos y auditoría). Las imágenes las sube CloudService, que corre
+/// después de cada sincronización ([onSynced]).
 ///
 /// Estrategia "offline-first":
 ///  1. PUSH: sube las filas marcadas `dirty` (upsert por id).
@@ -51,6 +52,9 @@ class SyncService extends ChangeNotifier {
   DateTime? lastSyncAt;
   String? lastError;
   int pending = 0;
+
+  /// Se llama después de cada sincronización correcta.
+  void Function()? onSynced;
 
   Timer? _debounce;
   Timer? _periodic;
@@ -117,6 +121,7 @@ class SyncService extends ChangeNotifier {
       pending = await _db.pendingCount();
       _setState(SyncState.idle);
       if (pushed + pulled > 0) _changes.bump();
+      onSynced?.call();
     } catch (e) {
       lastError = _friendly(e);
       pending = await _db.pendingCount();

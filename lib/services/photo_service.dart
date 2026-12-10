@@ -30,6 +30,7 @@ class PhotoService {
     required this.changes,
     required this.currentUser,
     this.onLocalChange,
+    this.onPurge,
   });
 
   final LocalDb db;
@@ -41,6 +42,10 @@ class PhotoService {
 
   /// Se llama cuando hay cambios que subir (normalmente: SyncService.requestSync).
   final void Function()? onLocalChange;
+
+  /// Se llama al borrar definitivamente una foto que está en la nube
+  /// (normalmente: CloudService.forget, que la borra de allá).
+  Future<void> Function(Photo ph)? onPurge;
 
   static const _uuid = Uuid();
 
@@ -94,9 +99,9 @@ class PhotoService {
   }
 
   /// Elimina el proyecto (solo admin). Todas sus fotos —las de este equipo y
-  /// las cabeceras de otros equipos— pasan a la Papelera, así cada celular
-  /// las manda a su papelera al sincronizar. Se borran del disco a los
-  /// ${AppConfig.trashRetentionDays} días (o antes, si se vacía la papelera).
+  /// las de otros equipos— pasan a la Papelera, así cada celular las manda a
+  /// su papelera al sincronizar. Se borran del teléfono y de la nube a los
+  /// [AppConfig.trashRetentionDays] días (o antes, si se vacía la papelera).
   Future<int> deleteProject(Project p) async {
     final now = _now;
     final photos = await db.allProjectPhotos(p.id);
@@ -316,20 +321,30 @@ class PhotoService {
     _changed();
   }
 
-  /// Borra definitivamente el archivo del dispositivo. La cabecera queda
-  /// marcada como eliminada (para que otros equipos también la oculten).
+  /// Borra definitivamente la foto: del teléfono y de la nube. La cabecera
+  /// queda marcada como eliminada (para que otros equipos también la oculten).
   Future<void> purge(Photo ph) async {
-    if (ph.localPath != null) {
-      final f = storage.file(ph.localPath!);
-      if (await f.exists()) await f.delete();
+    for (final rel in [ph.localPath, ph.thumbPath]) {
+      if (rel == null) continue;
+      try {
+        final f = storage.file(rel);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
     }
     await db.clearLocalPath(ph.id);
+    if (ph.inCloud) {
+      try {
+        await onPurge?.call(ph);
+      } catch (_) {
+        // queda en la cola de borrado de la nube
+      }
+    }
     await audit.log('borrar_definitivo', entity: 'foto', entityId: ph.id, projectId: ph.projectId,
         details: ph.fileName);
     _changed();
   }
 
-  /// Vacía de la papelera lo que lleva más de N días.
+  /// Vacía de la papelera (teléfono y nube) lo que lleva más de N días.
   Future<int> purgeExpired() async {
     final limit = DateTime.now().subtract(const Duration(days: AppConfig.trashRetentionDays));
     var n = 0;

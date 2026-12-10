@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -15,6 +16,7 @@ import '../../services/data_changes.dart';
 import '../../services/settings_service.dart';
 import '../../services/sync_service.dart';
 import '../theme.dart';
+import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/update_banner.dart';
 import 'import_screen.dart';
@@ -75,6 +77,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   }
 
   Future<void> _load() async {
+    unawaited(_s.cloud.refreshCounts());
     final projects = await _s.db.projects();
     final stats = await _s.db.projectStats();
     final resume = await _resumeTarget(projects);
@@ -165,7 +168,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       _lastPlace = place;
       if (rev == _lastRev && !_loading) _load();
     }
-    final showArchived = settings.showArchived;
+    final hasArchived = _projects.any((p) => p.status == ProjectStatus.archivado);
+    final showArchived = settings.showArchived && hasArchived;
     final pendingSync = context.watch<SyncService>().pending;
 
     final q = _query.toLowerCase();
@@ -180,8 +184,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     return Scaffold(
       body: Column(
         children: [
-          _header(profile.canCapture, resume, showArchived),
+          _header(profile.canCapture, resume, showArchived, hasArchived),
           const UpdateBanner(),
+          const Padding(padding: EdgeInsets.fromLTRB(20, 12, 20, 0), child: CloudMeter(compact: true)),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
             child: Row(
@@ -252,6 +257,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         project: visible[i],
                         stats: _stats[visible[i].id] ?? const ProjectStats(),
                         onTap: () => _openProject(visible[i]),
+                        onLongPress: profile.canManageProjects ? () => _projectActions(visible[i]) : null,
                       ),
                     ),
             ),
@@ -267,7 +273,60 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     );
   }
 
-  Widget _header(bool canCapture, ({Project project, String? folderId, String label})? resume, bool showArchived) {
+  /// Mantener presionado un proyecto (solo admin): cambiar estado o editar.
+  Future<void> _projectActions(Project p) async {
+    final r = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.folder, color: kFolderYellow, size: 32),
+            title: Text(p.code, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${p.name} · ${p.status.label}'),
+          ),
+          const Divider(height: 1),
+          if (p.status != ProjectStatus.activo)
+            ListTile(
+              leading: const Icon(Icons.play_circle_outline),
+              title: const Text('Marcar como activo'),
+              subtitle: const Text('Se pueden volver a tomar fotos'),
+              onTap: () => Navigator.pop(c, 'activo'),
+            ),
+          if (p.status != ProjectStatus.terminado)
+            ListTile(
+              leading: const Icon(Icons.task_alt),
+              title: const Text('Marcar como terminado'),
+              subtitle: const Text('Ya no se agregan fotos; sigue a la vista'),
+              onTap: () => Navigator.pop(c, 'terminado'),
+            ),
+          if (p.status != ProjectStatus.archivado)
+            ListTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: const Text('Archivar'),
+              subtitle: const Text('Se oculta de la lista (menú ⋮ › Mostrar archivados)'),
+              onTap: () => Navigator.pop(c, 'archivado'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Editar datos del proyecto'),
+            onTap: () => Navigator.pop(c, 'edit'),
+          ),
+        ]),
+      ),
+    );
+    if (r == null || !mounted) return;
+    if (r == 'edit') {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectFormScreen(project: p)));
+      return;
+    }
+    final status = ProjectStatus.parse(r);
+    await _s.photos.updateProject(p.copyWith(status: status));
+    if (mounted) showSnack(context, '${p.code}: ${status.label.toLowerCase()}');
+  }
+
+  Widget _header(bool canCapture, ({Project project, String? folderId, String label})? resume, bool showArchived,
+      bool hasArchived) {
     return Container(
       decoration: const BoxDecoration(
         color: NcColors.black,
@@ -314,11 +373,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         value: 'trash',
                         child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Papelera')),
                       ),
-                      CheckedPopupMenuItem(
-                        value: 'archived',
-                        checked: showArchived,
-                        child: const Text('Mostrar archivados'),
-                      ),
+                      if (hasArchived)
+                        CheckedPopupMenuItem(
+                          value: 'archived',
+                          checked: showArchived,
+                          child: const Text('Mostrar archivados'),
+                        ),
                       const PopupMenuItem(
                         value: 'settings',
                         child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Ajustes')),
@@ -382,16 +442,35 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 }
 
 class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({required this.project, required this.stats, required this.onTap});
+  const _ProjectCard({required this.project, required this.stats, required this.onTap, this.onLongPress});
   final Project project;
   final ProjectStats stats;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final Widget status;
+    final archived = project.status == ProjectStatus.archivado;
     if (project.status != ProjectStatus.activo) {
-      status = Text(project.status.label, style: const TextStyle(fontSize: 13, color: NcColors.muted));
+      status = Row(children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: NcColors.muted.withValues(alpha: 0.6)),
+          ),
+          child: Text(project.status.label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: NcColors.muted)),
+        ),
+        if (stats.visibleCount > 0) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text('${stats.visibleCount} ${stats.visibleCount == 1 ? 'foto' : 'fotos'}',
+                overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: NcColors.muted)),
+          ),
+        ],
+      ]);
     } else if (stats.unexportedCount > 0) {
       status = Row(
         children: [
@@ -412,16 +491,18 @@ class _ProjectCard extends StatelessWidget {
       );
     } else {
       status = Text(
-        stats.localCount == 0
+        stats.visibleCount == 0
             ? 'Sin fotos aún'
-            : '${stats.localCount} ${stats.localCount == 1 ? 'foto' : 'fotos'} · al día',
+            : '${stats.visibleCount} ${stats.visibleCount == 1 ? 'foto' : 'fotos'} · al día',
         style: const TextStyle(fontSize: 13, color: NcColors.muted),
       );
     }
-    return Card(
+    final card = Card(
+      color: archived ? NcColors.bg : null,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -434,7 +515,11 @@ class _ProjectCard extends StatelessWidget {
                       project.code,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.3),
+                      style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: archived ? NcColors.muted : null),
                     ),
                   ),
                   if (project.dirty) const Icon(Icons.cloud_upload_outlined, size: 16, color: NcColors.muted),
@@ -450,7 +535,7 @@ class _ProjectCard extends StatelessWidget {
               const Spacer(),
               if (stats.remoteOnlyCount > 0)
                 Text(
-                  '+${stats.remoteOnlyCount} en otros equipos',
+                  '+${stats.remoteOnlyCount} por llegar de otro celular',
                   style: const TextStyle(fontSize: 12, color: NcColors.muted),
                 ),
               status,
@@ -459,6 +544,7 @@ class _ProjectCard extends StatelessWidget {
         ),
       ),
     );
+    return archived ? Opacity(opacity: 0.6, child: card) : card;
   }
 }
 

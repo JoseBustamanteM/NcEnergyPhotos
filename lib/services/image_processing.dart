@@ -132,3 +132,23 @@ Future<String> sha256OfFile(String path) async {
   final digest = await crypto.sha256.bind(File(path).openRead()).first;
   return digest.toString();
 }
+
+/// Crea una miniatura JPEG (lado mayor [size] px) en un isolate.
+/// Devuelve false si la imagen no se pudo leer.
+Future<bool> makeThumbnailInBackground(String srcPath, String dstPath, {int size = 360}) =>
+    Isolate.run(() => makeThumbnailSync(srcPath, dstPath, size: size));
+
+bool makeThumbnailSync(String srcPath, String dstPath, {int size = 360}) {
+  final image = img.decodeImage(File(srcPath).readAsBytesSync());
+  if (image == null) return false;
+  final oriented = img.bakeOrientation(image);
+  final small = oriented.width >= oriented.height
+      ? img.copyResize(oriented, width: size, interpolation: img.Interpolation.average)
+      : img.copyResize(oriented, height: size, interpolation: img.Interpolation.average);
+  final dst = File(dstPath);
+  dst.parent.createSync(recursive: true);
+  final tmp = File('$dstPath.part');
+  tmp.writeAsBytesSync(img.encodeJpg(small, quality: 72), flush: true);
+  tmp.renameSync(dst.path);
+  return true;
+}

@@ -229,3 +229,54 @@ grant select, insert, update on public.projects, public.folders, public.photos t
 grant select, insert on public.audit_log to authenticated;
 grant execute on function public.my_role() to authenticated;
 revoke execute on function public.my_role() from anon, public;
+
+-- ===================================================== v1.4: fotos en la nube
+-- Las imágenes se suben a Supabase Storage (bucket privado "photos") para que
+-- todos vean las mismas fotos. Plan gratuito: 1 GB. La app muestra un medidor
+-- y el servidor rechaza subidas cuando se llega al 97 % (nunca se cobra).
+alter table public.photos add column if not exists in_cloud boolean not null default false;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('photos', 'photos', false, 8388608, array['image/jpeg'])
+on conflict (id) do update
+  set public = false, file_size_limit = 8388608, allowed_mime_types = array['image/jpeg'];
+
+-- Espacio usado en la nube (bytes). Lo usa el medidor y el tope de subida.
+create or replace function public.cloud_usage()
+returns bigint language sql stable security definer set search_path = public, storage as $$
+  select coalesce(sum((metadata->>'size')::bigint), 0)::bigint
+  from storage.objects where bucket_id = 'photos'
+$$;
+revoke execute on function public.cloud_usage() from anon, public;
+grant execute on function public.cloud_usage() to authenticated;
+
+-- Rutas: <project_id>/<photo_id>.jpg y <project_id>/<photo_id>.thumb.jpg
+drop policy if exists photos_cloud_select on storage.objects;
+create policy photos_cloud_select on storage.objects for select to authenticated
+  using (bucket_id = 'photos' and public.my_role() is not null);
+
+drop policy if exists photos_cloud_insert on storage.objects;
+create policy photos_cloud_insert on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'photos'
+    and public.my_role() in ('admin', 'tecnico')
+    and public.cloud_usage() < 970000000
+  );
+
+-- Borrar de la nube: solo fotos que están en la papelera (o el admin).
+drop policy if exists photos_cloud_delete on storage.objects;
+create policy photos_cloud_delete on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'photos'
+    and (
+      public.my_role() = 'admin'
+      or (
+        public.my_role() = 'tecnico'
+        and exists (
+          select 1 from public.photos p
+          where p.id::text = split_part(storage.filename(name), '.', 1)
+            and p.deleted_at is not null
+        )
+      )
+    )
+  );

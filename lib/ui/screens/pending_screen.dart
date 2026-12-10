@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -5,15 +7,17 @@ import 'package:share_plus/share_plus.dart';
 import '../../data/local_db.dart';
 import '../../models/project.dart';
 import '../../services/app_services.dart';
+import '../../services/cloud_service.dart';
 import '../../services/data_changes.dart';
 import '../../services/sync_service.dart';
 import '../../utils/format.dart';
 import '../theme.dart';
+import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
 import 'wifi_server_screen.dart';
 
-/// Lo que falta: cambios por subir a la nube y fotos que aún no se han
-/// exportado (respaldado fuera del teléfono).
+/// Lo que falta: espacio y subidas a la nube, y fotos que aún no se han
+/// exportado (respaldo fuera del teléfono y de la nube).
 class PendingScreen extends StatefulWidget {
   const PendingScreen({super.key});
 
@@ -29,6 +33,7 @@ class _PendingScreenState extends State<PendingScreen> {
   AppServices get _s => context.read<AppServices>();
 
   Future<void> _load() async {
+    unawaited(_s.cloud.refreshCounts());
     final projects = await _s.db.projects();
     final stats = await _s.db.projectStats();
     final items = [
@@ -47,6 +52,10 @@ class _PendingScreenState extends State<PendingScreen> {
   Future<void> _export(Project p) async {
     final box = context.findRenderObject() as RenderBox?;
     try {
+      if (await _s.cloud.cloudOnlyCount(p.id) > 0 && mounted) {
+        await runWithProgress(context, 'Bajando fotos de la nube…', () => _s.cloud.downloadProject(p.id));
+      }
+      if (!mounted) return;
       final r = await runWithProgress(context, 'Generando ZIP…', () => _s.exporter.exportProject(p.id));
       if (!mounted) return;
       await SharePlus.instance.share(ShareParams(
@@ -67,6 +76,7 @@ class _PendingScreenState extends State<PendingScreen> {
       _load();
     }
     final sync = context.watch<SyncService>();
+    final cloud = context.watch<CloudService>();
     final unexported = _items.fold(0, (sum, it) => sum + it.$2.unexportedCount);
 
     return Scaffold(
@@ -76,21 +86,26 @@ class _PendingScreenState extends State<PendingScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
-                _section('Subir a la nube'),
+                _section('Nube'),
+                const Card(child: Padding(padding: EdgeInsets.all(16), child: CloudMeter())),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Row(children: [
                       Icon(
-                        sync.pending == 0 ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined,
-                        color: sync.pending == 0 ? NcColors.ok : NcColors.gold,
+                        sync.pending + cloud.toUpload == 0 ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined,
+                        color: sync.pending + cloud.toUpload == 0 ? NcColors.ok : NcColors.gold,
                         size: 32,
                       ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(
-                            sync.pending == 0 ? 'Todo subido' : '${sync.pending} cambios por subir',
+                            cloud.toUpload > 0
+                                ? '${cloud.toUpload} ${cloud.toUpload == 1 ? 'foto' : 'fotos'} por subir'
+                                : sync.pending == 0
+                                    ? 'Todo subido'
+                                    : '${sync.pending} cambios por subir',
                             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                           ),
                           Text(
@@ -98,25 +113,29 @@ class _PendingScreenState extends State<PendingScreen> {
                               SyncState.syncing => 'Sincronizando…',
                               SyncState.offline => 'Sin conexión: se subirá al volver la señal',
                               SyncState.error => 'Error: ${sync.lastError ?? ''}',
+                              SyncState.idle when cloud.running => 'Subiendo fotos…',
+                              SyncState.idle when cloud.isFull && cloud.toUpload > 0 =>
+                                'Nube llena: quedan guardadas en el teléfono',
                               SyncState.idle => sync.lastSyncAt == null
-                                  ? 'Datos de proyectos y fotos (no las imágenes)'
+                                  ? 'Fotos y datos de los proyectos'
                                   : 'Última vez: ${fmtDateTime(sync.lastSyncAt!)}',
                             },
                             style: const TextStyle(color: NcColors.muted),
                           ),
                         ]),
                       ),
-                      if (sync.state != SyncState.syncing)
+                      if (sync.state != SyncState.syncing && !cloud.running)
                         TextButton(onPressed: sync.syncNow, child: const Text('Subir ahora')),
                     ]),
                   ),
                 ),
                 const SizedBox(height: 24),
-                _section('Fotos sin respaldar ($unexported)'),
+                _section('Sin exportar a ZIP ($unexported)'),
                 const Padding(
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text(
-                    'Las fotos solo están en este teléfono hasta que las exportas en ZIP o las pasas al PC.',
+                    'La nube gratuita tiene 1 GB. Exporta el ZIP (o pásalo al PC) y luego elimina los '
+                    'proyectos terminados para liberar espacio.',
                     style: TextStyle(color: NcColors.muted),
                   ),
                 ),
@@ -140,7 +159,7 @@ class _PendingScreenState extends State<PendingScreen> {
                           Text('${st.unexportedCount} fotos sin exportar',
                               style: const TextStyle(fontWeight: FontWeight.w700, color: NcColors.goldSoft)),
                         if (st.remoteOnlyCount > 0)
-                          Text('${st.remoteOnlyCount} fotos están solo en otros equipos (pídeles el ZIP)',
+                          Text('${st.remoteOnlyCount} fotos aún no se suben desde otro celular',
                               style: const TextStyle(color: NcColors.muted)),
                         if (st.unexportedCount > 0) ...[
                           const SizedBox(height: 12),

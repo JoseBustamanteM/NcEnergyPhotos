@@ -94,6 +94,7 @@ void main() {
           ChangeNotifierProvider.value(value: services.settings),
           ChangeNotifierProvider.value(value: services.auth),
           ChangeNotifierProvider.value(value: services.sync),
+          ChangeNotifierProvider.value(value: services.cloud),
           ChangeNotifierProvider.value(value: services.changes),
           ChangeNotifierProvider<UpdateService>.value(value: services.updates),
         ],
@@ -121,19 +122,35 @@ void main() {
       await dev.photos.createFolder(hhh.id, 'Losa', parentId: cielo.id);
       await dev.photos.createFolder(hhh.id, 'Ductos', parentId: cielo.id);
       for (var i = 0; i < 6; i++) {
-        await dev.photos.addPhoto(
+        final ph = await dev.photos.addPhoto(
             project: hhh,
             folder: cielo,
             sourcePath: await makeJpeg(scratch, '$i.jpg', i + 3, w: 200, h: 200),
             source: PhotoSource.camara,
             tags: [i < 2 ? 'Antes' : 'Durante']);
+        if (i < 4) await dev.db.markUploaded(ph.id, ph.updatedAt.toIso8601String());
       }
+      // Una foto de otro celular que está solo en la nube (con miniatura).
+      final other = await dev.photos.addPhoto(
+          project: hhh,
+          folder: cielo,
+          sourcePath: await makeJpeg(scratch, 'x.jpg', 60, w: 200, h: 200),
+          source: PhotoSource.camara);
+      final thumb = dev.storage.relativeThumbPath(hhh.id, other.id);
+      File(dev.storage.absolute(thumb)).parent.createSync(recursive: true);
+      await dev.photos.fileOf(other).copy(dev.storage.absolute(thumb));
+      await dev.db.db.update('photos', {'local_path': null, 'in_cloud': 1, 'thumb_path': thumb, 'dirty': 0},
+          where: 'id = ?', whereArgs: [other.id]);
       final mall = await dev.photos.createProject(code: 'MALL-01', name: 'Mall Plaza Oeste');
       await dev.photos.addPhoto(
           project: mall, sourcePath: await makeJpeg(scratch, 'm.jpg', 40, w: 200, h: 200), source: PhotoSource.camara);
       await dev.exporter.exportProject(mall.id);
       await dev.photos.createProject(code: 'OT-2026-015', name: 'Subestación Norte');
       await dev.photos.createProject(code: 'OT-2026-022', name: 'Empalme Av. Pajaritos');
+      final old = await dev.photos.createProject(code: 'OT-2025-090', name: 'Alumbrado Plaza');
+      await dev.photos.updateProject(old.copyWith(status: ProjectStatus.archivado));
+      dev.settings.showArchived = true;
+      services.cloud.usedBytes = 412000000;
       await dev.settings.setLastPlace(hhh.id, cielo.id);
       return hhh;
     })());
@@ -162,6 +179,9 @@ void main() {
       await shot(t, 'inicio_${width.round()}');
       expect(find.textContaining('Seguir en HHH › Cielo'), findsOneWidget);
       expect(find.text('MALL-01'), findsOneWidget);
+      expect(find.textContaining('Nube: 412 MB de 1 GB'), findsOneWidget);
+      expect(find.text('OT-2025-090'), findsOneWidget, reason: 'archivado visible con "Mostrar archivados"');
+      expect(find.text('Archivado'), findsOneWidget);
 
       await t.pumpWidget(app(ProjectDetailScreen(projectId: hhh!.id)));
       await settle(t);
@@ -170,6 +190,8 @@ void main() {
       await t.tap(find.text('Cielo').first);
       await settle(t);
       expect(find.text('Losa'), findsOneWidget);
+      expect(find.byIcon(Icons.cloud), findsOneWidget, reason: 'la foto de la nube se ve con su ícono');
+      expect(find.textContaining('7 fotos'), findsWidgets);
       await shot(t, 'carpeta_${width.round()}');
 
       await t.pumpWidget(app(const PendingScreen()));

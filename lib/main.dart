@@ -30,6 +30,7 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: services.settings),
         ChangeNotifierProvider.value(value: services.auth),
         ChangeNotifierProvider.value(value: services.sync),
+        ChangeNotifierProvider.value(value: services.cloud),
         ChangeNotifierProvider.value(value: services.changes),
         ChangeNotifierProvider.value(value: services.wifi),
         ChangeNotifierProvider.value(value: services.updates),

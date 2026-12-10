@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -8,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/local_db.dart';
 import 'audit_service.dart';
 import 'auth_service.dart';
+import 'cloud_service.dart';
 import 'data_changes.dart';
 import 'export_service.dart';
 import 'import_service.dart';
@@ -33,6 +35,7 @@ class AppServices {
     required this.importer,
     required this.wifi,
     required this.updates,
+    required this.cloud,
   });
 
   /// Solo para pruebas: arma los servicios con piezas ya creadas.
@@ -48,6 +51,7 @@ class AppServices {
     required PhotoService photos,
     required ExportService exporter,
     required ImportService importer,
+    CloudService? cloud,
   }) =>
       AppServices._(
         db: db,
@@ -62,6 +66,15 @@ class AppServices {
         importer: importer,
         wifi: WifiServerService(db: db, storage: storage, exporter: () => exporter),
         updates: UpdateService(),
+        cloud: cloud ??
+            CloudService(
+              db: db,
+              storage: storage,
+              store: _NoCloud(),
+              auth: auth,
+              settings: settings,
+              changes: changes,
+            ),
       );
 
   final LocalDb db;
@@ -76,6 +89,7 @@ class AppServices {
   final ImportService importer;
   final WifiServerService wifi;
   final UpdateService updates;
+  final CloudService cloud;
 
   static Future<AppServices> create(SupabaseClient client) async {
     final settings = await SettingsService.load();
@@ -99,6 +113,20 @@ class AppServices {
       currentUser: user,
       onLocalChange: sync.requestSync,
     );
+    final cloud = CloudService(
+      db: db,
+      storage: storage,
+      store: SupabaseCloudStore(client),
+      auth: auth,
+      settings: settings,
+      changes: changes,
+      onUploaded: sync.requestSync,
+    );
+    photos.onPurge = cloud.forget;
+    sync.onSynced = () => unawaited(() async {
+          await photos.purgeExpired();
+          await cloud.run();
+        }());
     final exporter = ExportService(
       db: db,
       storage: storage,
@@ -138,6 +166,19 @@ class AppServices {
       importer: importer,
       wifi: wifi,
       updates: updates,
+      cloud: cloud,
     );
   }
+}
+
+/// Nube vacía para pruebas que no la usan.
+class _NoCloud implements CloudStore {
+  @override
+  Future<void> upload(String path, File file) async {}
+  @override
+  Future<Uint8List> download(String path) async => throw StateError('sin nube');
+  @override
+  Future<void> remove(List<String> paths) async {}
+  @override
+  Future<int> usage() async => 0;
 }

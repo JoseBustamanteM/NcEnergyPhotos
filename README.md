@@ -1,13 +1,13 @@
-# NC Energy Fotos · v1.0
+# NC Energy Fotos · v1.4
 
 App móvil (Android + iPhone) para registrar **fotografías por proyecto** en
-terreno, sin pagar almacenamiento: las fotos viven en cada celular y solo los
-**metadatos** (proyectos, subcarpetas, cabeceras de fotos) se comparten por
-Supabase (plan gratuito).
+terreno, sin pagar nada: las fotos se guardan en cada celular y, desde la
+v1.4, también en la **nube gratuita de Supabase (1 GB)** para que todo el
+equipo vea las mismas fotos. Ver [Fotos en la nube](#fotos-en-la-nube-v14).
 
 - **Flutter / Dart**: un solo código para Android e iOS, con interfaz fluida.
 - **SQLite local**: la app funciona 100 % sin conexión.
-- **Supabase**: usuarios, roles y proyectos compartidos (solo metadatos).
+- **Supabase**: usuarios, roles, proyectos compartidos y fotos en la nube (plan gratis).
 - **Exportación ZIP**: carpeta del proyecto → subcarpetas → fotos + reporte CSV.
 - **Servidor Wi-Fi local**: el PC descarga los ZIP desde el navegador, con PIN.
 - **Importar ZIP**: junta en tu celular las fotos de otro técnico, en el mismo
@@ -213,7 +213,7 @@ flutter analyze
 - Escritura **atómica** (archivo temporal + renombrar): una foto nunca queda a medias.
 - Si Android cierra la app con la cámara abierta, la foto se **recupera** al volver.
 - **SHA-256** por foto (en Supabase, CSV y manifest) para demostrar integridad.
-- **Papelera** 30 días; borrado lógico sincronizado.
+- **Papelera** 20 días; borrado lógico sincronizado. Al vencer se borra del teléfono y de la nube.
 - **Auditoría**: crear, editar, exportar, importar, borrar… (local + Supabase).
 - `allowBackup=false` en Android (no se copian datos a respaldos de Google).
 - Protección contra ZIP maliciosos al importar (rutas fuera de carpeta, tamaño máximo).
@@ -222,6 +222,26 @@ flutter analyze
 
 > **Importante para los usuarios:** si se **desinstala la app, se borran sus
 > fotos**. Exporten periódicamente (la app muestra cuántas faltan por exportar).
+
+---
+
+## Fotos en la nube (v1.4)
+
+- Cada foto se guarda en el teléfono y se sube en segundo plano (original +
+  miniatura) al bucket privado `photos` de Supabase Storage
+  (`<proyecto>/<foto>.jpg` y `<proyecto>/<foto>.thumb.jpg`).
+- Los demás celulares bajan solo la **miniatura**; el original se baja al
+  abrir la foto, al exportar o con ⋮ › "Descargar fotos de la nube".
+- **Medidor** (Inicio, Pendientes y Ajustes): plan gratis de 1 GB (≈ 2.400
+  fotos). Aviso al 80 %; al 97 % ya no se sube (el servidor también lo
+  bloquea) y las fotos esperan en el teléfono hasta que se libere espacio.
+- Para liberar espacio: exportar el ZIP y **eliminar el proyecto**. Sus fotos
+  van a la Papelera de todos y a los **20 días** se borran del teléfono y de
+  la nube. Exportar nunca borra nada.
+- Borrar definitivamente algo que está en la nube: solo el admin (o
+  automático al vencer los 20 días).
+- Opción "Subir fotos solo con Wi-Fi" en Ajustes.
+- Reglas de acceso (RLS) en `supabase/schema.sql`, sección v1.4.
 
 ---
 
@@ -236,6 +256,7 @@ lib/
 ├── services/
 │   ├── auth_service.dart         login, perfil/rol, modo offline
 │   ├── sync_service.dart         push/pull de metadatos con Supabase
+│   ├── cloud_service.dart        fotos en la nube: subir, miniaturas, borrar, medidor
 │   ├── photo_service.dart        proyectos, subcarpetas, fotos, papelera, GPS
 │   ├── image_processing.dart     redimensionar, marca de agua, SHA-256 (en isolate)
 │   ├── export_service.dart       ZIP + CSV + manifest

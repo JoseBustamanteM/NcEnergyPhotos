@@ -51,6 +51,10 @@ class SettingsService extends ChangeNotifier {
   bool get askDetailsAfterCapture => _prefs.getBool('ask_details') ?? true;
   set askDetailsAfterCapture(bool v) => _set(() => _prefs.setBool('ask_details', v));
 
+  /// Subir fotos a la nube solo con Wi-Fi (para cuidar los datos móviles).
+  bool get cloudWifiOnly => _prefs.getBool('cloud_wifi_only') ?? false;
+  set cloudWifiOnly(bool v) => _set(() => _prefs.setBool('cloud_wifi_only', v));
+
   bool get biometricLock => _prefs.getBool('biometric') ?? false;
   set biometricLock(bool v) => _set(() => _prefs.setBool('biometric', v));
 

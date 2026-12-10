@@ -9,6 +9,7 @@ import '../../services/settings_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/update_service.dart';
 import '../../utils/format.dart';
+import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
 import 'activity_screen.dart';
 
@@ -152,9 +153,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Divider(),
           const _Header('Datos'),
+          const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 8), child: CloudMeter()),
+          SwitchListTile(
+            secondary: const Icon(Icons.wifi),
+            title: const Text('Subir fotos solo con Wi-Fi'),
+            subtitle: const Text('Cuida los datos móviles. Las fotos esperan en el teléfono.'),
+            value: settings.cloudWifiOnly,
+            onChanged: (v) => settings.cloudWifiOnly = v,
+          ),
           ListTile(
             leading: const Icon(Icons.sd_storage_outlined),
-            title: const Text('Espacio usado por las fotos'),
+            title: const Text('Espacio usado en este teléfono'),
             subtitle: Text(_usage == null ? 'Calculando…' : fmtBytes(_usage!)),
           ),
           ListTile(
@@ -178,7 +187,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.logout),
             title: const Text('Cerrar sesión'),
-            subtitle: const Text('Las fotos permanecen en el dispositivo'),
+            subtitle: const Text('Las fotos permanecen en el teléfono'),
             onTap: () async {
               if (sync.pending > 0 &&
                   !await confirm(context,

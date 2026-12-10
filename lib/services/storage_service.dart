@@ -14,6 +14,11 @@ class StorageService {
 
   Directory get photosRoot => Directory(p.join(root.path, 'photos'));
   Directory get tempRoot => Directory(p.join(root.path, 'tmp'));
+  Directory get thumbsRoot => Directory(p.join(root.path, 'thumbs'));
+
+  /// Miniatura local de una foto (para las que están en la nube).
+  String relativeThumbPath(String projectId, String photoId) =>
+      p.join('thumbs', projectId, '$photoId.jpg');
 
   String relativePhotoPath(String projectId, String fileName) =>
       p.join('photos', projectId, fileName);

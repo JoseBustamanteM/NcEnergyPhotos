@@ -16,7 +16,7 @@ class AppConfig {
 
   /// Versión mostrada si no se puede leer la del paquete (la real viene de
   /// pubspec.yaml vía package_info_plus).
-  static const appVersion = '1.3.0';
+  static const appVersion = '1.4.0';
 
   /// Repositorio de GitHub donde se publican las versiones (Releases).
   static const githubRepo = String.fromEnvironment(
@@ -30,8 +30,9 @@ class AppConfig {
   /// Página de descarga (GitHub Pages).
   static const downloadPage = 'https://josebustamantem.github.io/NcEnergyPhotos/';
 
-  /// Días que una foto permanece en la papelera antes de borrarse del disco.
-  static const trashRetentionDays = 30;
+  /// Días que una foto (o un proyecto eliminado) permanece en la papelera
+  /// antes de borrarse del teléfono y de la nube.
+  static const trashRetentionDays = 20;
 
   /// Puerto preferido del servidor Wi-Fi local.
   static const wifiServerPort = 8080;

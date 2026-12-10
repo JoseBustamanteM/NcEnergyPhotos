@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../config.dart';
 import '../../models/folder.dart';
 import '../../models/photo.dart';
 import '../../services/app_services.dart';
@@ -37,6 +40,73 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
     super.dispose();
   }
 
+  /// Fotos que se están bajando de la nube / que fallaron.
+  final Set<String> _downloading = {};
+  final Set<String> _failed = {};
+
+  /// Baja el original de una foto que está solo en la nube.
+  Future<Photo?> _ensureLocal(int i) async {
+    final ph = _photos[i];
+    if (ph.isLocal) return ph;
+    if (_downloading.contains(ph.id)) return null;
+    setState(() {
+      _downloading.add(ph.id);
+      _failed.remove(ph.id);
+    });
+    try {
+      final full = await _s.cloud.downloadFull(ph);
+      if (!mounted) return full;
+      setState(() {
+        final at = _photos.indexWhere((p) => p.id == ph.id);
+        if (at >= 0) _photos[at] = full;
+      });
+      return full;
+    } catch (_) {
+      if (mounted) setState(() => _failed.add(ph.id));
+      return null;
+    } finally {
+      if (mounted) setState(() => _downloading.remove(ph.id));
+    }
+  }
+
+  Widget _image(int i) {
+    final ph = _photos[i];
+    if (ph.isLocal) {
+      return Image.file(
+        _s.photos.fileOf(ph),
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 64),
+      );
+    }
+    if (!_downloading.contains(ph.id) && !_failed.contains(ph.id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ensureLocal(i);
+      });
+    }
+    final thumb = ph.thumbPath == null
+        ? const SizedBox(width: 200, height: 200)
+        : Image.file(File(_s.storage.absolute(ph.thumbPath!)), fit: BoxFit.contain, gaplessPlayback: true);
+    return Stack(alignment: Alignment.center, children: [
+      thumb,
+      if (_failed.contains(ph.id))
+        FilledButton.icon(
+          onPressed: () => _ensureLocal(i),
+          icon: const Icon(Icons.cloud_off),
+          label: const Text('Sin internet · Reintentar'),
+        )
+      else
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(24)),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(width: 10),
+            Text('Bajando de la nube…', style: TextStyle(color: Colors.white)),
+          ]),
+        ),
+    ]);
+  }
+
   Future<void> _edit() async {
     final r = await showPhotoDetailsSheet(context, photo: _current, folders: widget.folders);
     if (r == null) return;
@@ -47,8 +117,13 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
 
   Future<void> _share() async {
     final box = context.findRenderObject() as RenderBox?;
+    final ph = await _ensureLocal(_index);
+    if (ph == null || !mounted) {
+      if (mounted) showSnack(context, 'Espera a que la foto termine de bajar', error: true);
+      return;
+    }
     await SharePlus.instance.share(ShareParams(
-      files: [XFile(_s.photos.fileOf(_current).path, mimeType: 'image/jpeg')],
+      files: [XFile(_s.photos.fileOf(ph).path, mimeType: 'image/jpeg')],
       text: _current.note.isEmpty ? null : _current.note,
       sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
     ));
@@ -57,7 +132,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   Future<void> _trash() async {
     if (!await confirm(context,
         title: 'Enviar a la papelera',
-        message: 'Podrás restaurarla durante 30 días.',
+        message: 'Podrás restaurarla durante ${AppConfig.trashRetentionDays} días.',
         ok: 'Enviar',
         danger: true)) {
       return;
@@ -105,12 +180,7 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
                 child: Center(
                   child: Hero(
                     tag: _photos[i].id,
-                    child: Image.file(
-                      _s.photos.fileOf(_photos[i]),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) =>
-                          const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 64),
-                    ),
+                    child: _image(i),
                   ),
                 ),
               ),
@@ -145,7 +215,8 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
                         ),
                       if (ph.tags.isNotEmpty) Text('Etiquetas: ${ph.tags.join(', ')}'),
                       if (ph.note.isNotEmpty) Text('Nota: ${ph.note}'),
-                      Text(ph.fileName, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      Text('${ph.fileName}${ph.inCloud ? ' · en la nube' : ' · por subir a la nube'}',
+                          style: const TextStyle(color: Colors.white54, fontSize: 11)),
                     ],
                   ),
                 ),

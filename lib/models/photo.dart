@@ -18,8 +18,9 @@ const kDefaultTags = <String>[
   'Otro',
 ];
 
-/// Cabecera (metadatos) de una foto. La imagen vive SOLO en el dispositivo;
-/// a Supabase se suben únicamente estos datos.
+/// Cabecera (metadatos) de una foto. La imagen vive en el dispositivo que la
+/// tomó y, desde la v1.4, también en la nube (Supabase Storage) para que
+/// todos los equipos la vean.
 class Photo {
   Photo({
     required this.id,
@@ -45,6 +46,8 @@ class Photo {
     required this.updatedAt,
     this.deletedAt,
     this.dirty = false,
+    this.inCloud = false,
+    this.thumbPath,
   });
 
   final String id;
@@ -74,8 +77,17 @@ class Photo {
   final DateTime? deletedAt;
   final bool dirty;
 
+  /// La imagen ya está subida a la nube.
+  final bool inCloud;
+
+  /// Miniatura local (ruta relativa) de una foto que solo está en la nube.
+  final String? thumbPath;
+
   bool get isLocal => localPath != null;
   bool get isDeleted => deletedAt != null;
+  /// Está solo en la nube (se puede ver/descargar en este equipo).
+  bool get isCloudOnly => !isLocal && inCloud;
+
   bool get hasLocation => latitude != null && longitude != null;
 
   Photo copyWith({
@@ -88,6 +100,7 @@ class Photo {
     DateTime? deletedAt,
     bool clearDeleted = false,
     bool? dirty,
+    bool? inCloud,
   }) =>
       Photo(
         id: id,
@@ -113,6 +126,8 @@ class Photo {
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: clearDeleted ? null : (deletedAt ?? this.deletedAt),
         dirty: dirty ?? this.dirty,
+        inCloud: inCloud ?? this.inCloud,
+        thumbPath: thumbPath,
       );
 
   Map<String, Object?> _base() => {
@@ -141,6 +156,8 @@ class Photo {
         ..._base(),
         'tags': jsonEncode(tags),
         'local_path': localPath,
+        'in_cloud': inCloud ? 1 : 0,
+        'thumb_path': thumbPath,
         'updated_at': updatedAt.toUtc().toIso8601String(),
         'dirty': dirty ? 1 : 0,
       };
@@ -180,14 +197,18 @@ class Photo {
       updatedAt: DateTime.parse((m['updated_at'] ?? m['created_at']) as String),
       deletedAt: m['deleted_at'] == null ? null : DateTime.parse(m['deleted_at'] as String),
       dirty: (m['dirty'] as int? ?? 0) == 1,
+      inCloud: m['in_cloud'] == true || m['in_cloud'] == 1,
+      thumbPath: m['thumb_path'] as String?,
     );
   }
 
-  Map<String, Object?> toRemote() => {..._base(), 'tags': tags};
+  /// `in_cloud` solo se envía cuando es verdadero: así un equipo que aún no
+  /// se entera de la subida nunca lo vuelve a poner en falso.
+  Map<String, Object?> toRemote() => {..._base(), 'tags': tags, if (inCloud) 'in_cloud': true};
 
-  /// Desde Supabase: nunca trae ruta local.
+  /// Desde Supabase: nunca trae rutas locales.
   factory Photo.fromRemote(Map<String, dynamic> m) =>
-      Photo.fromLocal({...m, 'local_path': null, 'dirty': 0});
+      Photo.fromLocal({...m, 'local_path': null, 'thumb_path': null, 'dirty': 0});
 
   /// Entrada del manifest dentro del ZIP (incluye la ruta dentro del ZIP).
   Map<String, Object?> toManifest(String zipPath) =>

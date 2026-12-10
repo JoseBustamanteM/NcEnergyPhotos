@@ -3,6 +3,18 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.4.0
+
+Fotos en la nube: todo el equipo ve las mismas fotos, sin pagar nada.
+
+- Cada foto se guarda en el teléfono y se sube sola a la nube gratuita (1 GB, unas 2.400 fotos).
+- Las fotos de los compañeros aparecen en cada carpeta con un iconito de nube; al abrirlas se bajan completas.
+- Medidor "Nube: X MB de 1 GB" en Inicio, Pendientes y Ajustes. Avisa cuando queda poco; si se llena, las fotos esperan en el teléfono hasta liberar espacio (exportar y eliminar proyectos terminados).
+- Al eliminar un proyecto sus fotos quedan 20 días en la Papelera por si fue un error; después se borran del teléfono y de la nube. Exportar no borra nada.
+- Al exportar un proyecto se bajan primero las fotos que estén solo en la nube, para que el ZIP quede completo.
+- Archivar más fácil (admin): mantén presionado un proyecto para archivarlo, marcarlo terminado o volver a activarlo. Los archivados se ven grises y "Mostrar archivados" aparece solo cuando hay alguno.
+- Ajustes: "Subir fotos solo con Wi-Fi" para cuidar los datos móviles.
+
 ## v1.3.0
 
 Nuevo diseño con los colores de NC Energy: negro con amarillo suave, que no cansa la vista.

@@ -15,6 +15,7 @@ import '../../services/auth_service.dart';
 import '../../services/data_changes.dart';
 import '../../utils/format.dart';
 import '../theme.dart';
+import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/folder_picker.dart';
 import '../widgets/photo_details_sheet.dart';
@@ -84,6 +85,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
       folderId: current,
       onlyRoot: current == null,
       tag: _tag,
+      withCloud: true,
     );
     final counts = await db.photoCountsByFolder(widget.projectId);
     final stats = (await db.projectStats())[widget.projectId] ?? const ProjectStats();
@@ -159,9 +161,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
             if (_stats.remoteOnlyCount > 0 && _currentId == null)
               MaterialBanner(
                 backgroundColor: NcColors.surface,
-                leading: const Icon(Icons.devices_other, color: NcColors.gold),
-                content: Text('Hay ${_stats.remoteOnlyCount} fotos de este proyecto en otros equipos. '
-                    'Pídeles el ZIP y usa "Importar ZIP" para juntarlas aquí.'),
+                leading: const Icon(Icons.cloud_sync_outlined, color: NcColors.gold),
+                content: Text('${_stats.remoteOnlyCount} '
+                    '${_stats.remoteOnlyCount == 1 ? 'foto aún no se sube' : 'fotos aún no se suben'} '
+                    'desde otro celular. Aparecerán aquí cuando ese equipo tenga internet.'),
                 actions: const [SizedBox.shrink()],
               ),
             if (project.status != ProjectStatus.activo)
@@ -205,8 +208,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
             ? _tree.byId[folder.parentId]!.name
             : project.code);
     final ancestors = _tree.ancestry(_currentId);
-    final photoTotal = _currentId == null ? _stats.localCount : _totalPhotos(_currentId!);
-    final pendingUp = _photos.where((p) => p.dirty).length;
+    final photoTotal = _currentId == null ? _stats.visibleCount : _totalPhotos(_currentId!);
+    final pendingUp = _photos.where((p) => p.isLocal && !p.inCloud).length;
     final info = [
       if (folder == null) project.name,
       '$photoTotal ${photoTotal == 1 ? 'foto' : 'fotos'}',
@@ -245,7 +248,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
               IconButton(
                 tooltip: 'Exportar proyecto (ZIP)',
                 icon: const Icon(Icons.ios_share),
-                onPressed: _stats.localCount == 0 ? null : () => _export(),
+                onPressed: _stats.visibleCount == 0 ? null : () => _export(),
               ),
               _menu(project, isAdmin),
             ]),
@@ -310,6 +313,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
               await _pickTagFilter();
             case 'info':
               _showInfo(project);
+            case 'download':
+              await _downloadCloud();
             case 'edit':
               await Navigator.push(
                   context, MaterialPageRoute(builder: (_) => ProjectFormScreen(project: project)));
@@ -326,6 +331,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
               child: ListTile(
                   leading: const Icon(Icons.label_outline),
                   title: Text(_tag == null ? 'Filtrar por etiqueta' : 'Etiqueta: $_tag'))),
+          if (_stats.cloudOnlyCount > 0)
+            PopupMenuItem(
+                value: 'download',
+                child: ListTile(
+                    leading: const Icon(Icons.cloud_download_outlined),
+                    title: const Text('Descargar fotos de la nube'),
+                    subtitle: Text('${_stats.cloudOnlyCount} para tener sin internet'))),
           const PopupMenuItem(
               value: 'info', child: ListTile(leading: Icon(Icons.info_outline), title: Text('Información'))),
           if (isAdmin) ...[
@@ -511,26 +523,14 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Hero(
-            tag: ph.id,
-            child: Image.file(
-              _s.photos.fileOf(ph),
-              fit: BoxFit.cover,
-              cacheWidth: cache,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => const ColoredBox(
-                color: NcColors.surface,
-                child: Icon(Icons.broken_image_outlined),
-              ),
-            ),
-          ),
+          Hero(tag: ph.id, child: PhotoThumb(photo: ph, cacheWidth: ph.isLocal ? cache : null)),
           if (ph.note.isNotEmpty || ph.tags.isNotEmpty)
             const Positioned(
               right: 4,
               bottom: 4,
               child: Icon(Icons.sticky_note_2, size: 16, color: Colors.white, shadows: [Shadow(blurRadius: 4)]),
             ),
-          if (ph.dirty)
+          if (ph.isLocal && !ph.inCloud)
             const Positioned(
               left: 4,
               bottom: 4,
@@ -678,9 +678,39 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     if (mounted) showSnack(context, '$ok de ${files.length} fotos agregadas');
   }
 
+  /// Baja los originales que están solo en la nube (para tenerlos sin
+  /// internet o para exportar). Devuelve false si el usuario canceló.
+  Future<bool> _downloadCloud({Set<String>? only, bool forExport = false}) async {
+    final project = _project!;
+    final n = await _s.cloud.cloudOnlyCount(project.id, only: only);
+    if (n == 0 || !mounted) return true;
+    if (forExport &&
+        !await confirm(context,
+            title: 'Descargar $n ${n == 1 ? 'foto' : 'fotos'} de la nube',
+            message: 'Para armar el ZIP completo hay que bajar $n '
+                '${n == 1 ? 'foto que está' : 'fotos que están'} solo en la nube. '
+                'Usa internet (conviene Wi-Fi).',
+            ok: 'Descargar')) {
+      return false;
+    }
+    if (!mounted) return false;
+    final r = await runWithProgress(context, 'Descargando $n fotos de la nube…',
+        () => _s.cloud.downloadProject(project.id, only: only));
+    if (mounted) {
+      showSnack(
+          context,
+          r.failed == 0
+              ? '${r.ok} fotos descargadas'
+              : '${r.ok} descargadas · ${r.failed} no se pudieron bajar (¿sin internet?)',
+          error: r.failed > 0);
+    }
+    return true;
+  }
+
   Future<void> _export({Set<String>? only}) async {
     final project = _project!;
     final box = context.findRenderObject() as RenderBox?;
+    if (!await _downloadCloud(only: only, forExport: true) || !mounted) return;
     try {
       final result = await runWithProgress(
         context,
@@ -832,7 +862,9 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
             Text('Carpetas: ${_tree.byId.length}'),
             const Divider(),
             Text('Fotos en este equipo: ${_stats.localCount} (${fmtBytes(_stats.localBytes)})'),
-            Text('Fotos en otros equipos: ${_stats.remoteOnlyCount}'),
+            Text('Solo en la nube: ${_stats.cloudOnlyCount}'),
+            if (_stats.toUploadCount > 0) Text('Por subir a la nube: ${_stats.toUploadCount}'),
+            if (_stats.remoteOnlyCount > 0) Text('Aún en otros celulares: ${_stats.remoteOnlyCount}'),
             Text('Sin exportar: ${_stats.unexportedCount}'),
             if (p.lastExportedAt != null) Text('Última exportación: ${fmtDateTime(p.lastExportedAt!)}'),
             if (p.description.isNotEmpty) ...[const Divider(), Text(p.description)],
@@ -844,15 +876,15 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   }
 
   Future<void> _deleteProject(Project p) async {
-    final total = _stats.localCount + _stats.remoteOnlyCount;
+    final total = _stats.localCount + _stats.cloudOnlyCount + _stats.remoteOnlyCount;
     final unexported = _stats.unexportedCount;
     if (!await confirm(context,
         title: 'Eliminar ${p.code}',
         message: [
           'El proyecto desaparecerá para todos los usuarios.',
           if (total > 0)
-            'Sus $total fotos irán a la Papelera en cada celular (al sincronizar) y se borrarán '
-                'definitivamente en ${AppConfig.trashRetentionDays} días.',
+            'Sus $total fotos irán a la Papelera y se borrarán definitivamente del teléfono '
+                'y de la nube en ${AppConfig.trashRetentionDays} días (hasta entonces se pueden recuperar).',
           if (unexported > 0) '\n⚠️ Hay $unexported fotos que nunca se exportaron desde este equipo.',
         ].join(' '),
         ok: 'Eliminar',

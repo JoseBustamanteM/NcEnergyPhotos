@@ -10,7 +10,7 @@ class LocalDb {
   LocalDb._(this.db);
   final Database db;
 
-  static const _version = 2;
+  static const _version = 3;
 
   static Future<LocalDb> open(String path, {DatabaseFactory? factory}) async {
     final f = factory ?? databaseFactory;
@@ -23,6 +23,11 @@ class LocalDb {
         onUpgrade: (db, from, to) async {
           // v2: carpetas anidadas.
           if (from < 2) await db.execute('ALTER TABLE folders ADD COLUMN parent_id TEXT');
+          // v3: fotos en la nube.
+          if (from < 3) {
+            await db.execute('ALTER TABLE photos ADD COLUMN in_cloud INTEGER NOT NULL DEFAULT 0');
+            await db.execute('ALTER TABLE photos ADD COLUMN thumb_path TEXT');
+          }
         },
       ),
     );
@@ -83,7 +88,9 @@ class LocalDb {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         deleted_at TEXT,
-        dirty INTEGER NOT NULL DEFAULT 0
+        dirty INTEGER NOT NULL DEFAULT 0,
+        in_cloud INTEGER NOT NULL DEFAULT 0,
+        thumb_path TEXT
       )''');
     b.execute('CREATE INDEX idx_photos_project ON photos(project_id, deleted_at, taken_at)');
     b.execute('CREATE INDEX idx_photos_sha ON photos(project_id, sha256)');
@@ -155,12 +162,15 @@ class LocalDb {
       'projects', {'last_exported_at': at.toUtc().toIso8601String()},
       where: 'id = ?', whereArgs: [id]);
 
-  /// Estadísticas por proyecto: total local, remotas (otros equipos), sin exportar.
+  /// Estadísticas por proyecto: locales, solo en la nube, solo en otros
+  /// equipos (aún sin subir), por subir desde aquí y sin exportar.
   Future<Map<String, ProjectStats>> projectStats() async {
     final r = await db.rawQuery('''
       SELECT p.id AS id,
         SUM(CASE WHEN ph.id IS NOT NULL AND ph.local_path IS NOT NULL THEN 1 ELSE 0 END) AS local_count,
-        SUM(CASE WHEN ph.id IS NOT NULL AND ph.local_path IS NULL THEN 1 ELSE 0 END) AS remote_count,
+        SUM(CASE WHEN ph.id IS NOT NULL AND ph.local_path IS NULL AND ph.in_cloud = 0 THEN 1 ELSE 0 END) AS remote_count,
+        SUM(CASE WHEN ph.id IS NOT NULL AND ph.local_path IS NULL AND ph.in_cloud = 1 THEN 1 ELSE 0 END) AS cloud_count,
+        SUM(CASE WHEN ph.local_path IS NOT NULL AND ph.in_cloud = 0 THEN 1 ELSE 0 END) AS to_upload,
         SUM(CASE WHEN ph.local_path IS NOT NULL AND (p.last_exported_at IS NULL OR ph.created_at > p.last_exported_at) THEN 1 ELSE 0 END) AS unexported,
         SUM(CASE WHEN ph.local_path IS NOT NULL THEN ph.size_bytes ELSE 0 END) AS bytes
       FROM projects p
@@ -172,6 +182,8 @@ class LocalDb {
         m['id'] as String: ProjectStats(
           localCount: (m['local_count'] as int?) ?? 0,
           remoteOnlyCount: (m['remote_count'] as int?) ?? 0,
+          cloudOnlyCount: (m['cloud_count'] as int?) ?? 0,
+          toUploadCount: (m['to_upload'] as int?) ?? 0,
           unexportedCount: (m['unexported'] as int?) ?? 0,
           localBytes: (m['bytes'] as int?) ?? 0,
         )
@@ -201,11 +213,11 @@ class LocalDb {
     return r.isEmpty ? null : Folder.fromLocal(r.first);
   }
 
-  /// Fotos locales por carpeta (clave null = raíz del proyecto).
+  /// Fotos visibles (locales o en la nube) por carpeta (clave null = raíz).
   Future<Map<String?, int>> photoCountsByFolder(String projectId) async {
     final r = await db.rawQuery('''
       SELECT folder_id, COUNT(*) AS n FROM photos
-      WHERE project_id = ? AND deleted_at IS NULL AND local_path IS NOT NULL
+      WHERE project_id = ? AND deleted_at IS NULL AND (local_path IS NOT NULL OR in_cloud = 1)
       GROUP BY folder_id''', [projectId]);
     return {for (final m in r) m['folder_id'] as String?: (m['n'] as int?) ?? 0};
   }
@@ -227,10 +239,13 @@ class LocalDb {
     String? tag,
     String? search,
     bool includeRemote = false,
+    bool withCloud = false,
   }) async {
     final where = <String>['project_id = ?', 'deleted_at IS NULL'];
     final args = <Object?>[projectId];
-    if (!includeRemote) where.add('local_path IS NOT NULL');
+    if (!includeRemote) {
+      where.add(withCloud ? '(local_path IS NOT NULL OR in_cloud = 1)' : 'local_path IS NOT NULL');
+    }
     if (onlyRoot) {
       where.add('folder_id IS NULL');
     } else if (folderId != null) {
@@ -267,7 +282,7 @@ class LocalDb {
   Future<void> upsertPhoto(Photo p) => db.insert('photos', p.toLocal(),
       conflictAlgorithm: ConflictAlgorithm.replace);
 
-  /// Cabecera llegada desde Supabase: no pisa la ruta local ni cambios pendientes.
+  /// Cabecera llegada desde Supabase: no pisa rutas locales ni cambios pendientes.
   Future<void> mergeRemotePhoto(Photo p) async {
     final existing = await photo(p.id);
     if (existing == null) {
@@ -275,7 +290,9 @@ class LocalDb {
       return;
     }
     if (existing.dirty) return;
-    final merged = p.toLocal()..['local_path'] = existing.localPath;
+    final merged = p.toLocal()
+      ..['local_path'] = existing.localPath
+      ..['thumb_path'] = existing.thumbPath;
     await db.update('photos', merged, where: 'id = ?', whereArgs: [p.id]);
   }
 
@@ -286,9 +303,10 @@ class LocalDb {
     return r.map(Photo.fromLocal).toList();
   }
 
+  /// Papelera: fotos eliminadas que aún ocupan espacio (aquí o en la nube).
   Future<List<Photo>> trash() async {
     final r = await db.query('photos',
-        where: 'deleted_at IS NOT NULL AND local_path IS NOT NULL',
+        where: 'deleted_at IS NOT NULL AND (local_path IS NOT NULL OR in_cloud = 1)',
         orderBy: 'deleted_at DESC');
     return r.map(Photo.fromLocal).toList();
   }
@@ -298,6 +316,51 @@ class LocalDb {
 
   Future<void> clearLocalPath(String id) =>
       db.update('photos', {'local_path': null}, where: 'id = ?', whereArgs: [id]);
+
+  // ------------------------------------------------------------- Nube
+  /// Fotos de este equipo que aún no se suben (las más antiguas primero).
+  Future<List<Photo>> photosToUpload({int limit = 50}) async {
+    final r = await db.query('photos',
+        where: 'local_path IS NOT NULL AND deleted_at IS NULL AND in_cloud = 0',
+        orderBy: 'created_at', limit: limit);
+    return r.map(Photo.fromLocal).toList();
+  }
+
+  Future<int> toUploadCount() async {
+    final r = await db.rawQuery(
+        'SELECT COUNT(*) AS n FROM photos WHERE local_path IS NOT NULL AND deleted_at IS NULL AND in_cloud = 0');
+    return (r.first['n'] as int?) ?? 0;
+  }
+
+  /// Fotos en la nube sin miniatura local (para mostrarlas en la grilla).
+  Future<List<Photo>> photosMissingThumb({int limit = 200}) async {
+    final r = await db.query('photos',
+        where: 'local_path IS NULL AND thumb_path IS NULL AND in_cloud = 1 AND deleted_at IS NULL',
+        orderBy: 'taken_at DESC', limit: limit);
+    return r.map(Photo.fromLocal).toList();
+  }
+
+  /// Fotos eliminadas hace más de [olderThan] que siguen en la nube.
+  Future<List<Photo>> expiredInCloud(DateTime olderThan) async {
+    final r = await db.query('photos',
+        where: 'deleted_at IS NOT NULL AND deleted_at < ? AND in_cloud = 1',
+        whereArgs: [olderThan.toUtc().toIso8601String()]);
+    return r.map(Photo.fromLocal).toList();
+  }
+
+  /// Marca la foto como subida (y pendiente de avisar al servidor).
+  Future<void> markUploaded(String id, String updatedAt) => db.update(
+      'photos', {'in_cloud': 1, 'dirty': 1, 'updated_at': updatedAt},
+      where: 'id = ?', whereArgs: [id]);
+
+  /// Datos solo-locales: no cambian `dirty` ni `updated_at`.
+  Future<void> setLocalFiles(String id, {String? localPath, String? thumbPath}) => db.update(
+      'photos', {'local_path': ?localPath, 'thumb_path': ?thumbPath},
+      where: 'id = ?', whereArgs: [id]);
+
+  /// La imagen ya no está en la nube (se borró de allá).
+  Future<void> clearCloud(String id) => db.update(
+      'photos', {'in_cloud': 0, 'thumb_path': null}, where: 'id = ?', whereArgs: [id]);
 
   // -------------------------------------------------------------- Sync
   Future<List<Map<String, Object?>>> dirtyRows(String table) =>
@@ -332,9 +395,22 @@ class ProjectStats {
     this.remoteOnlyCount = 0,
     this.unexportedCount = 0,
     this.localBytes = 0,
+    this.cloudOnlyCount = 0,
+    this.toUploadCount = 0,
   });
   final int localCount;
+
+  /// Fotos que están solo en otro equipo (todavía no se suben a la nube).
   final int remoteOnlyCount;
+
+  /// Fotos de otros equipos que se pueden ver desde la nube.
+  final int cloudOnlyCount;
+
+  /// Fotos de este equipo que faltan por subir a la nube.
+  final int toUploadCount;
+
+  /// Todas las fotos que se pueden ver en este equipo.
+  int get visibleCount => localCount + cloudOnlyCount;
   final int unexportedCount;
   final int localBytes;
 }
