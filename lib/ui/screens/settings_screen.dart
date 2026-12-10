@@ -86,12 +86,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => settings.gps = v,
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.edit_note),
-            title: const Text('Pedir etiquetas/nota tras cada foto'),
-            subtitle: const Text('Desactivado = modo ráfaga'),
-            value: settings.askDetailsAfterCapture,
-            onChanged: (v) => settings.askDetailsAfterCapture = v,
+            secondary: const Icon(Icons.camera_alt_outlined),
+            title: const Text('Usar la cámara del sistema'),
+            subtitle: const Text('Una foto a la vez. Úsalo solo si la cámara de la app no funciona bien en tu celular.'),
+            value: settings.useSystemCamera,
+            onChanged: (v) => settings.useSystemCamera = v,
           ),
+          if (settings.useSystemCamera)
+            SwitchListTile(
+              secondary: const Icon(Icons.edit_note),
+              title: const Text('Pedir etiquetas/nota tras cada foto'),
+              subtitle: const Text('Desactivado = vuelve a abrir la cámara al tiro'),
+              value: settings.askDetailsAfterCapture,
+              onChanged: (v) => settings.askDetailsAfterCapture = v,
+            ),
           const Divider(),
           const _Header('Seguridad'),
           SwitchListTile(

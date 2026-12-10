@@ -17,6 +17,7 @@ import '../../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/folder_picker.dart';
 import '../widgets/photo_details_sheet.dart';
+import 'camera_capture_screen.dart';
 import 'photo_viewer_screen.dart';
 import 'project_form_screen.dart';
 
@@ -456,7 +457,41 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   }
 
   // ------------------------------------------------------------ Acciones
+  /// Etiquetas elegidas la última vez en la cámara (se mantienen mientras
+  /// la pantalla del proyecto está abierta).
+  Set<String> _cameraTags = {};
+
   Future<void> _capture() async {
+    if (!_s.settings.useSystemCamera) {
+      final project = _project!;
+      final folder = _currentFolder;
+      final label = folder == null ? project.code : '${project.code} / ${_tree.pathName(folder.id)}';
+      final r = await Navigator.of(context).push<CameraCaptureResult>(MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => CameraCaptureScreen(
+          project: project,
+          folder: folder,
+          destinationLabel: label,
+          initialTags: _cameraTags,
+        ),
+      ));
+      if (r == null || !mounted) return;
+      _cameraTags = r.tags;
+      if (r.fallback) return _captureWithSystemCamera();
+      if (r.saved > 0 || r.failed > 0) {
+        showSnack(
+          context,
+          '${r.saved} foto${r.saved == 1 ? '' : 's'} guardada${r.saved == 1 ? '' : 's'}'
+          '${r.failed > 0 ? ' · ${r.failed} con error' : ''}',
+          error: r.failed > 0,
+        );
+      }
+      return;
+    }
+    return _captureWithSystemCamera();
+  }
+
+  Future<void> _captureWithSystemCamera() async {
     final project = _project!;
     final q = _s.settings.quality;
     var another = true;

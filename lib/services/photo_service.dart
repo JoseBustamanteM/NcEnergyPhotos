@@ -345,7 +345,25 @@ class PhotoService {
   File fileOf(Photo ph) => storage.file(ph.localPath!);
 
   // ------------------------------------------------------------------ GPS
+  Position? _lastPos;
+  DateTime? _lastPosAt;
+
+  /// Posición actual. En ráfaga reutiliza una lectura de menos de 30 s para
+  /// no esperar al GPS en cada foto.
   Future<Position?> _currentPosition() async {
+    final at = _lastPosAt;
+    if (_lastPos != null && at != null && DateTime.now().difference(at) < const Duration(seconds: 30)) {
+      return _lastPos;
+    }
+    final p = await _readPosition();
+    if (p != null) {
+      _lastPos = p;
+      _lastPosAt = DateTime.now();
+    }
+    return p;
+  }
+
+  Future<Position?> _readPosition() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) return null;
       var perm = await Geolocator.checkPermission();

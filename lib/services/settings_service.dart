@@ -42,6 +42,12 @@ class SettingsService extends ChangeNotifier {
   bool get gps => _prefs.getBool('gps') ?? true;
   set gps(bool v) => _set(() => _prefs.setBool('gps', v));
 
+  /// Usar la app de cámara del sistema (una foto a la vez) en vez de la
+  /// cámara integrada con ráfaga. Alternativa por si algún celular falla.
+  bool get useSystemCamera => _prefs.getBool('system_camera') ?? false;
+  set useSystemCamera(bool v) => _set(() => _prefs.setBool('system_camera', v));
+
+  /// Solo con la cámara del sistema: pedir etiquetas/nota tras cada foto.
   bool get askDetailsAfterCapture => _prefs.getBool('ask_details') ?? true;
   set askDetailsAfterCapture(bool v) => _set(() => _prefs.setBool('ask_details', v));
 

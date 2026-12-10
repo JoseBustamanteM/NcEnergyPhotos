@@ -3,6 +3,15 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.2.0
+
+- Nueva cámara dentro de la app con ráfaga: tomas todas las fotos seguidas, sin que se detenga a preguntar después de cada una.
+- Arriba eliges la etapa (Antes / Durante / Después) y otras etiquetas (Poste, Tablero…). Se aplican a todas las fotos siguientes y puedes cambiarlas sin salir de la cámara.
+- Botón "Salir" arriba; abajo, un contador y la miniatura de la última foto.
+- Flash, tocar para enfocar y pellizcar para zoom.
+- La app recuerda las etiquetas elegidas mientras sigues en el proyecto.
+- Ajustes: opción "Usar la cámara del sistema", por si la cámara de la app falla en algún celular.
+
 ## v1.1.0
 
 - Carpetas tipo explorador: carpetas amarillas, entras a una carpeta, agregas fotos ahí y vuelves atrás hasta la carpeta principal del proyecto.

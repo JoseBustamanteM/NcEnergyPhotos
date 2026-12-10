@@ -18,9 +18,12 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove"/>
-    <!-- La cámara se abre con la app de cámara del sistema (intent), por eso
-         NO se declara android.permission.CAMERA. Tampoco se pide acceso a
-         almacenamiento: las fotos se guardan en la carpeta privada de la app. -->
+    <!-- Cámara integrada (plugin camera): solo fotos, sin micrófono ni
+         almacenamiento externo; las fotos se guardan en la carpeta privada. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
 
     <application
         android:label="NC Energy Fotos"
