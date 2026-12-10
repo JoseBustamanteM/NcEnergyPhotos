@@ -170,7 +170,32 @@ flutter build ipa --release --dart-define-from-file=env.json   # iPhone (requier
 Distribución sin tiendas: en Android puedes instalar el APK directamente. En
 iPhone se necesita TestFlight o una cuenta Apple Developer (USD 99/año).
 
-### 5.3 Pruebas automáticas
+### 5.3 Instalación y actualizaciones automáticas (sin compilar en tu PC)
+GitHub compila y publica la app solo, con **GitHub Actions** (`.github/workflows/release.yml`).
+
+- **Página de descarga:** <https://josebustamantem.github.io/NcEnergyPhotos/>, con botón de descarga, instrucciones y QR.
+- **Link directo al APK más reciente:**
+  `https://github.com/JoseBustamanteM/NcEnergyPhotos/releases/latest/download/NcEnergyFotos.apk`
+
+**Para publicar una versión nueva:**
+1. Sube `version:` en `pubspec.yaml` (ej. `1.0.0+1` → `1.0.1+1`).
+2. Agrega una sección `## v1.0.1` en `CHANGELOG.md` con los cambios.
+3. Haz push a la rama principal.
+
+GitHub corre las pruebas, compila el APK firmado y crea la Release `v1.0.1`. Las
+apps instaladas lo detectan al abrirse y muestran **“Nueva versión disponible”**.
+La app verifica el SHA-256 de la descarga, y Android exige la misma firma.
+
+**Configuración inicial (una vez):**
+- *Settings → Secrets and variables → Actions*: `ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `SUPABASE_URL`, `SUPABASE_KEY`.
+- *Settings → Pages → Source*: **GitHub Actions**.
+
+> ⚠️ Guarda en un lugar seguro la llave de firma (`ncenergy-release.jks`) y su
+> contraseña. **Si se pierde, las apps instaladas no podrán actualizarse** y habrá
+> que desinstalar y volver a instalar (perdiendo las fotos no exportadas).
+
+### 5.4 Pruebas automáticas
 ```bash
 flutter test     # exportación/importación entre 2 "celulares", integridad, servidor Wi-Fi con PIN, etc.
 flutter analyze

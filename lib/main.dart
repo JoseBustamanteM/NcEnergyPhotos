@@ -32,6 +32,7 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: services.sync),
         ChangeNotifierProvider.value(value: services.changes),
         ChangeNotifierProvider.value(value: services.wifi),
+        ChangeNotifierProvider.value(value: services.updates),
       ],
       child: const NcEnergyApp(),
     ),

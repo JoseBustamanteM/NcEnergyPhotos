@@ -14,6 +14,7 @@ import '../../services/data_changes.dart';
 import '../../services/settings_service.dart';
 import '../../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/update_banner.dart';
 import 'import_screen.dart';
 import 'project_detail_screen.dart';
 import 'project_form_screen.dart';
@@ -115,6 +116,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       ),
       body: Column(
         children: [
+          const UpdateBanner(),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: TextField(

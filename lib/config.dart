@@ -13,7 +13,22 @@ class AppConfig {
       supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty;
 
   static const appName = 'NC Energy Fotos';
+
+  /// Versión mostrada si no se puede leer la del paquete (la real viene de
+  /// pubspec.yaml vía package_info_plus).
   static const appVersion = '1.0.0';
+
+  /// Repositorio de GitHub donde se publican las versiones (Releases).
+  static const githubRepo = String.fromEnvironment(
+    'GITHUB_REPO',
+    defaultValue: 'JoseBustamanteM/NcEnergyPhotos',
+  );
+
+  /// Nombre fijo del APK en cada Release (permite el link "latest/download").
+  static const apkAssetName = 'NcEnergyFotos.apk';
+
+  /// Página de descarga (GitHub Pages).
+  static const downloadPage = 'https://josebustamantem.github.io/NcEnergyPhotos/';
 
   /// Días que una foto permanece en la papelera antes de borrarse del disco.
   static const trashRetentionDays = 30;

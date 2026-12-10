@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Sincronización con Supabase y servidor Wi-Fi local -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -10,6 +11,13 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Bloqueo con huella -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Permite abrir el instalador cuando la app descarga una actualización -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- open_filex declara permisos de galería que esta app NO necesita: se quitan -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove"/>
     <!-- La cámara se abre con la app de cámara del sistema (intent), por eso
          NO se declara android.permission.CAMERA. Tampoco se pide acceso a
          almacenamiento: las fotos se guardan en la carpeta privada de la app. -->

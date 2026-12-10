@@ -7,6 +7,7 @@ import '../../services/app_services.dart';
 import '../../services/auth_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/sync_service.dart';
+import '../../services/update_service.dart';
 import '../../utils/format.dart';
 import '../widgets/common.dart';
 import 'activity_screen.dart';
@@ -164,6 +165,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityScreen())),
           ),
           const Divider(),
+          const _UpdateTile(),
+          const Divider(),
           ListTile(
             leading: const Icon(Icons.logout),
             title: const Text('Cerrar sesión'),
@@ -181,7 +184,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 16),
-          Center(child: Text('${AppConfig.appName} v${AppConfig.appVersion}', style: Theme.of(context).textTheme.bodySmall)),
+          Center(
+              child: Text('${AppConfig.appName} v${context.watch<UpdateService>().currentVersion}',
+                  style: Theme.of(context).textTheme.bodySmall)),
           const SizedBox(height: 24),
         ],
       ),
@@ -199,4 +204,43 @@ class _Header extends StatelessWidget {
         child: Text(text,
             style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
       );
+}
+
+class _UpdateTile extends StatelessWidget {
+  const _UpdateTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final u = context.watch<UpdateService>();
+    if (!u.supported) {
+      return ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text('Versión ${u.currentVersion}'),
+        subtitle: const Text('En iPhone las actualizaciones llegan por TestFlight / App Store'),
+      );
+    }
+    final subtitle = switch (u.state) {
+      UpdateState.checking => 'Buscando…',
+      UpdateState.available => 'Disponible la versión ${u.release!.version}: toca para actualizar',
+      UpdateState.downloading => 'Descargando ${((u.progress ?? 0) * 100).round()}%…',
+      UpdateState.readyToInstall => 'Lista para instalar: toca para abrir el instalador',
+      UpdateState.error => u.error ?? 'Error',
+      UpdateState.idle => 'Estás en la última versión. Toca para buscar de nuevo.',
+    };
+    return ListTile(
+      leading: const Icon(Icons.system_update),
+      title: Text('Versión ${u.currentVersion}'),
+      subtitle: Text(subtitle),
+      trailing: u.state == UpdateState.checking || u.state == UpdateState.downloading
+          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+          : null,
+      onTap: () {
+        if (u.state == UpdateState.available || u.state == UpdateState.readyToInstall) {
+          u.downloadAndInstall();
+        } else {
+          u.check(force: true);
+        }
+      },
+    );
+  }
 }

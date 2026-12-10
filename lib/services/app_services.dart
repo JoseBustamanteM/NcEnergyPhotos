@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,6 +14,7 @@ import 'photo_service.dart';
 import 'settings_service.dart';
 import 'storage_service.dart';
 import 'sync_service.dart';
+import 'update_service.dart';
 import 'wifi_server_service.dart';
 
 /// Contenedor de todos los servicios de la app (inyección de dependencias simple).
@@ -28,6 +31,7 @@ class AppServices {
     required this.exporter,
     required this.importer,
     required this.wifi,
+    required this.updates,
   });
 
   final LocalDb db;
@@ -41,6 +45,7 @@ class AppServices {
   final ExportService exporter;
   final ImportService importer;
   final WifiServerService wifi;
+  final UpdateService updates;
 
   static Future<AppServices> create(SupabaseClient client) async {
     final settings = await SettingsService.load();
@@ -82,6 +87,10 @@ class AppServices {
     );
     final wifi = WifiServerService(db: db, storage: storage, exporter: () => exporter);
 
+    final updates = UpdateService();
+    await updates.loadCurrentVersion();
+    unawaited(updates.check());
+
     // Mantenimiento al iniciar.
     await storage.cleanTemp();
     await photos.purgeExpired();
@@ -98,6 +107,7 @@ class AppServices {
       exporter: exporter,
       importer: importer,
       wifi: wifi,
+      updates: updates,
     );
   }
 }

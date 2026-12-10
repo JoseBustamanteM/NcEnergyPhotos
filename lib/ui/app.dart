@@ -100,6 +100,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       final services = context.read<AppServices>();
       services.sync.requestSync();
+      services.updates.check();
       final paused = _pausedAt;
       _pausedAt = null;
       if (_settings.biometricLock &&
