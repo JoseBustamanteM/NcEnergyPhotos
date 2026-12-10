@@ -335,7 +335,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 4, 20),
+          padding: EdgeInsets.fromLTRB(20, 6, 4, resume == null ? 6 : 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -387,28 +387,14 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Text(
-                  canCapture ? '¿Dónde trabajas hoy?' : 'Proyectos de la empresa',
-                  style: const TextStyle(fontSize: 30, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: -0.4),
-                ),
-              ),
               if (resume != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
                 Padding(
                   padding: const EdgeInsets.only(right: 16),
                   child: _ResumeButton(
                     label: resume.label,
                     onTap: () => _openProject(resume.project, folderId: resume.folderId, camera: true),
                   ),
-                ),
-              ] else if (canCapture) ...[
-                const SizedBox(height: 6),
-                const Text(
-                  'Elige un proyecto, entra a la carpeta y toca «Tomar fotos aquí».',
-                  style: TextStyle(color: NcColors.muted),
                 ),
               ],
             ],

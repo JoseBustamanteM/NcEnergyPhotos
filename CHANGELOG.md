@@ -3,6 +3,10 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.4.1
+
+- Inicio más limpio: se quitó el título "¿Dónde trabajas hoy?"; los proyectos quedan más arriba.
+
 ## v1.4.0
 
 Fotos en la nube: todo el equipo ve las mismas fotos, sin pagar nada.
