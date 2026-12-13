@@ -1,17 +1,21 @@
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config.dart';
 import '../../services/app_services.dart';
 import '../../services/auth_service.dart';
+import '../../services/drive_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/update_service.dart';
 import '../../utils/format.dart';
+import '../theme.dart';
 import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
 import 'activity_screen.dart';
+import 'drive_users_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,9 +27,22 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   int? _usage;
 
+  /// Al volver del navegador (tras conectar Google) se actualiza el estado.
+  late final AppLifecycleListener _life = AppLifecycleListener(
+    onResume: () => context.read<DriveService>().refresh(),
+  );
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _life;
+    context.read<DriveService>().refresh();
     context.read<AppServices>().storage.usageBytes().then((v) {
       if (mounted) setState(() => _usage = v);
     });
@@ -176,6 +193,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ].join('\n')),
             onTap: sync.syncNow,
           ),
+          if (profile.isAdmin || profile.canUseDrive) ...[
+            const Divider(),
+            const _Header('Google Drive'),
+            _driveTile(context, profile.isAdmin),
+            if (profile.isAdmin)
+              ListTile(
+                leading: const Icon(Icons.group_outlined),
+                title: const Text('Quién puede exportar a Drive'),
+                subtitle: const Text('Elige a los técnicos que suben fotos a tu Drive'),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DriveUsersScreen())),
+              ),
+            const Divider(),
+          ],
           ListTile(
             leading: const Icon(Icons.history),
             title: const Text('Actividad en este equipo'),
@@ -209,6 +239,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+Widget _driveTile(BuildContext context, bool isAdmin) {
+  final drive = context.watch<DriveService>();
+  final String subtitle;
+  if (!drive.loaded) {
+    subtitle = 'Consultando… (requiere internet)';
+  } else if (drive.connected) {
+    subtitle = 'Conectado a ${drive.email}';
+  } else if (!drive.configured) {
+    subtitle = 'Falta terminar la configuración de Google en el servidor';
+  } else {
+    subtitle = isAdmin ? 'No conectado. Conecta tu Drive una sola vez.' : 'El administrador aún no conecta su Drive';
+  }
+  Future<void> connect() async {
+    try {
+      final url = await drive.connectUrl();
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      if (context.mounted) showSnack(context, '$e', error: true);
+    }
+  }
+
+  Future<void> disconnect() async {
+    if (!await confirm(context,
+        title: 'Desconectar Google Drive',
+        message: 'Nadie podrá exportar a Drive hasta que lo vuelvas a conectar. Las fotos que ya están en tu Drive no se borran.',
+        ok: 'Desconectar',
+        danger: true)) {
+      return;
+    }
+    try {
+      await drive.disconnect();
+    } catch (e) {
+      if (context.mounted) showSnack(context, '$e', error: true);
+    }
+  }
+
+  return ListTile(
+    leading: Icon(Icons.add_to_drive, color: drive.connected ? NcColors.ok : null),
+    title: const Text('Google Drive de la empresa'),
+    subtitle: Text(subtitle),
+    onTap: drive.connected && drive.rootUrl != null
+        ? () => launchUrl(Uri.parse(drive.rootUrl!), mode: LaunchMode.externalApplication)
+        : null,
+    trailing: !isAdmin || !drive.loaded || !drive.configured
+        ? null
+        : drive.connected
+            ? TextButton(onPressed: disconnect, child: const Text('Desconectar'))
+            : FilledButton(onPressed: connect, child: const Text('Conectar')),
+  );
 }
 
 class _Header extends StatelessWidget {

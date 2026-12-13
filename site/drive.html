@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Drive · NC Energy Fotos</title>
+<style>
+  :root { --bg:#0B0B0C; --surface:#17181A; --line:#2A2C30; --gold:#E2B84A; --text:#ECEAE4; --muted:#A3A6AB; --ok:#7BE08E; --err:#FF7A6B; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text);
+         font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:24px; }
+  .card { max-width:420px; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:28px; text-align:center; }
+  .icon { font-size:52px; line-height:1; margin-bottom:12px; }
+  h1 { font-size:24px; margin:0 0 8px; }
+  p { color:var(--muted); margin:8px 0; }
+  b { color:var(--gold); }
+  .brand { margin-top:20px; font-weight:800; font-size:14px; } .brand span { color:var(--gold); }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="icon" id="icon">⏳</div>
+  <h1 id="title">Google Drive</h1>
+  <p id="msg"></p>
+  <p id="next"></p>
+  <div class="brand">NC Energy <span>Fotos</span></div>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const status = q.get('status');
+  const text = (id, t) => { document.getElementById(id).textContent = t; };
+  if (status === 'ok') {
+    text('icon', '✅'); text('title', 'Google Drive conectado');
+    const m = document.getElementById('msg');
+    m.append('Las fotos exportadas se guardarán en ');
+    const b = document.createElement('b'); b.textContent = q.get('msg') || 'tu Drive'; m.append(b);
+    m.append(', en la carpeta «NC Energy Fotos».');
+    text('next', 'Ya puedes cerrar esta ventana y volver a la app.');
+  } else if (status === 'cancel') {
+    text('icon', '↩️'); text('title', 'Conexión cancelada');
+    text('msg', 'No se conectó Google Drive.'); text('next', 'Vuelve a la app e inténtalo de nuevo cuando quieras.');
+  } else {
+    text('icon', '⚠️'); text('title', 'No se pudo conectar');
+    text('msg', q.get('msg') || 'Ocurrió un error.'); text('next', 'Vuelve a la app e inténtalo de nuevo.');
+  }
+</script>
+</body>
+</html>

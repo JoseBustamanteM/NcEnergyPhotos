@@ -17,6 +17,7 @@ class Profile {
     required this.fullName,
     required this.role,
     this.active = true,
+    this.canDrive = false,
   });
 
   final String id;
@@ -24,6 +25,12 @@ class Profile {
   final String fullName;
   final UserRole role;
   final bool active;
+
+  /// El admin le dio permiso para exportar al Google Drive de la empresa.
+  final bool canDrive;
+
+  /// Puede exportar a Google Drive (el admin siempre).
+  bool get canUseDrive => active && (isAdmin || canDrive);
 
   bool get isAdmin => role == UserRole.admin;
 
@@ -44,6 +51,7 @@ class Profile {
         'full_name': fullName,
         'role': role.name,
         'active': active,
+        'can_drive': canDrive,
       };
 
   factory Profile.fromJson(Map<String, dynamic> m) => Profile(
@@ -52,5 +60,6 @@ class Profile {
         fullName: (m['full_name'] as String?) ?? '',
         role: UserRole.parse(m['role'] as String?),
         active: (m['active'] as bool?) ?? true,
+        canDrive: (m['can_drive'] as bool?) ?? false,
       );
 }

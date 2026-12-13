@@ -23,6 +23,29 @@ const kManifestFormat = 'ncenergy-photos';
 const kManifestVersion = 1;
 const kCsvFileName = 'reporte_fotos.csv';
 
+/// Columnas del reporte (ZIP y Google Drive).
+const kCsvHeader = <Object?>[
+  'Archivo', 'Carpeta', 'Fecha', 'Autor', 'Latitud', 'Longitud', 'Precisión (m)',
+  'Etiquetas', 'Nota', 'Ancho', 'Alto', 'Tamaño (bytes)', 'SHA-256', 'ID',
+];
+
+List<Object?> csvRow(Photo ph, String fileName, FolderTree tree) => [
+      fileName,
+      ph.folderId != null ? tree.pathName(ph.folderId) : '(raíz)',
+      fmtDateTime(ph.takenAt),
+      ph.authorName,
+      ph.latitude?.toStringAsFixed(7),
+      ph.longitude?.toStringAsFixed(7),
+      ph.accuracy?.round(),
+      ph.tags.join(', '),
+      ph.note,
+      ph.width,
+      ph.height,
+      ph.sizeBytes,
+      ph.sha256,
+      ph.id,
+    ];
+
 class ExportResult {
   ExportResult(this.file, this.photoCount, this.missingCount);
   final File file;
@@ -77,12 +100,7 @@ class ExportService {
 
     final entries = <_ZipEntry>[];
     final manifestPhotos = <Map<String, Object?>>[];
-    final csvRows = <List<Object?>>[
-      [
-        'Archivo', 'Carpeta', 'Fecha', 'Autor', 'Latitud', 'Longitud', 'Precisión (m)',
-        'Etiquetas', 'Nota', 'Ancho', 'Alto', 'Tamaño (bytes)', 'SHA-256', 'ID',
-      ],
-    ];
+    final csvRows = <List<Object?>>[kCsvHeader];
     var missing = 0;
     final usedNames = <String>{};
 
@@ -105,22 +123,7 @@ class ExportService {
       }
       entries.add(_ZipEntry(file.path, zipPath));
       manifestPhotos.add(ph.toManifest(zipPath));
-      csvRows.add([
-        p.posix.basename(zipPath),
-        ph.folderId != null ? tree.pathName(ph.folderId) : '(raíz)',
-        fmtDateTime(ph.takenAt),
-        ph.authorName,
-        ph.latitude?.toStringAsFixed(7),
-        ph.longitude?.toStringAsFixed(7),
-        ph.accuracy?.round(),
-        ph.tags.join(', '),
-        ph.note,
-        ph.width,
-        ph.height,
-        ph.sizeBytes,
-        ph.sha256,
-        ph.id,
-      ]);
+      csvRows.add(csvRow(ph, p.posix.basename(zipPath), tree));
     }
 
     final now = DateTime.now();

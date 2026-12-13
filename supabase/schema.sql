@@ -280,3 +280,49 @@ create policy photos_cloud_delete on storage.objects for delete to authenticated
       )
     )
   );
+
+-- ===================================================== v1.5: exportar a Google Drive
+-- El admin conecta SU Google Drive una vez. Sus llaves quedan en tablas que
+-- solo leen las Edge Functions (service role); ningún teléfono las ve. Los
+-- usuarios con permiso suben fotos al Drive del admin sin iniciar sesión en
+-- Google: la función crea la subida y el teléfono envía solo los bytes.
+alter table public.profiles add column if not exists can_drive boolean not null default false;
+
+create table if not exists public.drive_config (
+  id            int primary key default 1 check (id = 1),
+  email         text not null,
+  refresh_token text not null,
+  access_token  text,
+  expires_at    timestamptz,
+  root_id       text,
+  connected_by  uuid references public.profiles(id),
+  connected_at  timestamptz not null default now()
+);
+alter table public.drive_config enable row level security;
+revoke all on public.drive_config from anon, authenticated;
+
+create table if not exists public.drive_oauth_states (
+  state      text primary key,
+  user_id    uuid not null,
+  created_at timestamptz not null default now()
+);
+alter table public.drive_oauth_states enable row level security;
+revoke all on public.drive_oauth_states from anon, authenticated;
+
+-- Qué carpeta/archivo de Drive corresponde a cada cosa de la app.
+-- key: 'p:<project_id>', 'f:<folder_id>', 'ph:<photo_id>', 'csv:<project_id>'
+create table if not exists public.drive_items (
+  key         text primary key,
+  drive_id    text not null,
+  parent_key  text,
+  project_id  uuid,
+  name        text not null default '',
+  updated_at  timestamptz not null default now()
+);
+create index if not exists idx_drive_items_project on public.drive_items(project_id);
+alter table public.drive_items enable row level security;
+revoke all on public.drive_items from anon;
+grant select on public.drive_items to authenticated;
+drop policy if exists drive_items_select on public.drive_items;
+create policy drive_items_select on public.drive_items for select to authenticated
+  using (public.my_role() is not null);

@@ -58,6 +58,8 @@ dependencies:
   package_info_plus: ^10.2.2
   open_filex: ^5.0.0
   camera: ^0.12.2
+  url_launcher: ^6.3.3
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:

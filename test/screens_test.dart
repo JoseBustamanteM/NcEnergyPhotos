@@ -95,6 +95,7 @@ void main() {
           ChangeNotifierProvider.value(value: services.auth),
           ChangeNotifierProvider.value(value: services.sync),
           ChangeNotifierProvider.value(value: services.cloud),
+          ChangeNotifierProvider.value(value: services.drive),
           ChangeNotifierProvider.value(value: services.changes),
           ChangeNotifierProvider<UpdateService>.value(value: services.updates),
         ],
@@ -196,7 +197,7 @@ void main() {
 
       await t.pumpWidget(app(const PendingScreen()));
       await settle(t);
-      expect(find.text('Exportar ZIP'), findsOneWidget);
+      expect(find.text('Exportar'), findsOneWidget);
       await shot(t, 'pendientes_${width.round()}');
 
       await t.pumpWidget(app(CameraCaptureScreen(

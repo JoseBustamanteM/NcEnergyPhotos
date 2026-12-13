@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:nc_energy_photos/data/local_db.dart';
 import 'package:nc_energy_photos/services/audit_service.dart';
+import 'package:nc_energy_photos/services/cloud_service.dart';
 import 'package:nc_energy_photos/services/data_changes.dart';
 import 'package:nc_energy_photos/services/export_service.dart';
 import 'package:nc_energy_photos/services/import_service.dart';
@@ -58,3 +60,44 @@ Future<String> makeJpeg(Directory dir, String name, int seed, {int w = 640, int 
   await File(path).writeAsBytes(img.encodeJpg(image, quality: 90));
   return path;
 }
+
+/// Nube en memoria compartida por los "celulares".
+class MemoryCloud implements CloudStore {
+  final files = <String, Uint8List>{};
+  int? fakeUsage;
+  bool offline = false;
+  int uploads = 0;
+
+  void _check() {
+    if (offline) throw const SocketException('sin red');
+  }
+
+  @override
+  Future<void> upload(String path, File file) async {
+    _check();
+    if ((fakeUsage ?? 0) >= 970000000) throw const CloudFullException();
+    uploads++;
+    files.putIfAbsent(path, () => file.readAsBytesSync());
+  }
+
+  @override
+  Future<Uint8List> download(String path) async {
+    _check();
+    final f = files[path];
+    if (f == null) throw StateError('no existe $path');
+    return f;
+  }
+
+  @override
+  Future<void> remove(List<String> paths) async {
+    _check();
+    paths.forEach(files.remove);
+  }
+
+  @override
+  Future<int> usage() async {
+    _check();
+    return fakeUsage ?? files.values.fold<int>(0, (s, f) => s + f.length);
+  }
+}
+

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nc_energy_photos/config.dart';
@@ -11,46 +10,6 @@ import 'package:nc_energy_photos/services/data_changes.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'helpers.dart';
-
-/// Nube en memoria compartida por los "celulares".
-class MemoryCloud implements CloudStore {
-  final files = <String, Uint8List>{};
-  int? fakeUsage;
-  bool offline = false;
-  int uploads = 0;
-
-  void _check() {
-    if (offline) throw const SocketException('sin red');
-  }
-
-  @override
-  Future<void> upload(String path, File file) async {
-    _check();
-    if ((fakeUsage ?? 0) >= 970000000) throw const CloudFullException();
-    uploads++;
-    files.putIfAbsent(path, () => file.readAsBytesSync());
-  }
-
-  @override
-  Future<Uint8List> download(String path) async {
-    _check();
-    final f = files[path];
-    if (f == null) throw StateError('no existe $path');
-    return f;
-  }
-
-  @override
-  Future<void> remove(List<String> paths) async {
-    _check();
-    paths.forEach(files.remove);
-  }
-
-  @override
-  Future<int> usage() async {
-    _check();
-    return fakeUsage ?? files.values.fold<int>(0, (s, f) => s + f.length);
-  }
-}
 
 class Phone {
   Phone(this.dev, this.cloud);

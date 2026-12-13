@@ -14,6 +14,7 @@ import '../../utils/format.dart';
 import '../theme.dart';
 import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
+import '../widgets/export_actions.dart';
 import 'wifi_server_screen.dart';
 
 /// Lo que falta: espacio y subidas a la nube, y fotos que aún no se han
@@ -166,9 +167,13 @@ class _PendingScreenState extends State<PendingScreen> {
                           Row(children: [
                             Expanded(
                               child: FilledButton.icon(
-                                onPressed: () => _export(p),
+                                onPressed: () async {
+                                  final t = await chooseExportTarget(context, p);
+                                  if (!context.mounted || t == null) return;
+                                  t == 'drive' ? await exportToDrive(context, p) : await _export(p);
+                                },
                                 icon: const Icon(Icons.ios_share),
-                                label: const Text('Exportar ZIP'),
+                                label: const Text('Exportar'),
                               ),
                             ),
                             const SizedBox(width: 10),

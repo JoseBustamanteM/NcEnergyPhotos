@@ -17,6 +17,7 @@ import '../../utils/format.dart';
 import '../theme.dart';
 import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
+import '../widgets/export_actions.dart';
 import '../widgets/folder_picker.dart';
 import '../widgets/photo_details_sheet.dart';
 import 'camera_capture_screen.dart';
@@ -246,9 +247,9 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                   onPressed: _newFolder,
                 ),
               IconButton(
-                tooltip: 'Exportar proyecto (ZIP)',
+                tooltip: 'Exportar proyecto',
                 icon: const Icon(Icons.ios_share),
-                onPressed: _stats.visibleCount == 0 ? null : () => _export(),
+                onPressed: _stats.visibleCount == 0 ? null : _exportWhole,
               ),
               _menu(project, isAdmin),
             ]),
@@ -705,6 +706,18 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
           error: r.failed > 0);
     }
     return true;
+  }
+
+  /// Exportar el proyecto completo: ZIP o Google Drive.
+  Future<void> _exportWhole() async {
+    final project = _project!;
+    final target = await chooseExportTarget(context, project);
+    if (!mounted || target == null) return;
+    if (target == 'drive') {
+      await exportToDrive(context, project);
+    } else {
+      await _export();
+    }
   }
 
   Future<void> _export({Set<String>? only}) async {

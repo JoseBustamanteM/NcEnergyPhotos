@@ -245,6 +245,32 @@ flutter analyze
 
 ---
 
+## Exportar a Google Drive (v1.5)
+
+El admin conecta **su** Google Drive (Gmail) una sola vez; luego él y los
+técnicos que habilite exportan con "Exportar → Google Drive", sin iniciar
+sesión en Google. Queda: `NC Energy Fotos / CÓDIGO - Nombre / subcarpetas / fotos`
++ `reporte_fotos.csv`. Exportar de nuevo solo sube lo nuevo.
+
+- Edge Function `supabase/functions/drive` guarda el permiso de Google en
+  `drive_config` (solo la lee la función) y entrega al teléfono una URL de
+  subida de Google: el teléfono nunca ve las llaves.
+- Permiso mínimo `drive.file`: la app solo ve lo que ella creó en el Drive.
+- Admin: Ajustes → Google Drive → Conectar / "Quién puede exportar a Drive".
+
+Configuración (una vez):
+1. https://console.cloud.google.com → nuevo proyecto "NC Energy Fotos".
+2. APIs y servicios → Biblioteca → habilitar **Google Drive API**.
+3. Google Auth Platform → Marca: nombre "NC Energy Fotos", correo de soporte.
+   Público: **Externo**, y luego **Publicar app** (en "Prueba" la conexión
+   vence cada 7 días). No requiere verificación: los permisos no son sensibles.
+4. Clientes → Crear cliente → **Aplicación web** → URI de redireccionamiento:
+   `https://qotekclcyuhndlwhjpbl.supabase.co/functions/v1/drive/callback`
+5. Supabase → Edge Functions → Secrets: `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+6. Desplegar: `supabase functions deploy drive --no-verify-jwt`.
+
+---
+
 ## 7. Estructura del código
 
 ```
@@ -257,6 +283,7 @@ lib/
 │   ├── auth_service.dart         login, perfil/rol, modo offline
 │   ├── sync_service.dart         push/pull de metadatos con Supabase
 │   ├── cloud_service.dart        fotos en la nube: subir, miniaturas, borrar, medidor
+│   ├── drive_service.dart        exportar al Google Drive del admin
 │   ├── photo_service.dart        proyectos, subcarpetas, fotos, papelera, GPS
 │   ├── image_processing.dart     redimensionar, marca de agua, SHA-256 (en isolate)
 │   ├── export_service.dart       ZIP + CSV + manifest

@@ -11,6 +11,7 @@ import 'audit_service.dart';
 import 'auth_service.dart';
 import 'cloud_service.dart';
 import 'data_changes.dart';
+import 'drive_service.dart';
 import 'export_service.dart';
 import 'import_service.dart';
 import 'photo_service.dart';
@@ -36,6 +37,7 @@ class AppServices {
     required this.wifi,
     required this.updates,
     required this.cloud,
+    required this.drive,
   });
 
   /// Solo para pruebas: arma los servicios con piezas ya creadas.
@@ -52,8 +54,18 @@ class AppServices {
     required ExportService exporter,
     required ImportService importer,
     CloudService? cloud,
-  }) =>
-      AppServices._(
+    DriveBackend? driveBackend,
+  }) {
+    final c = cloud ??
+        CloudService(
+          db: db,
+          storage: storage,
+          store: _NoCloud(),
+          auth: auth,
+          settings: settings,
+          changes: changes,
+        );
+    return AppServices._(
         db: db,
         settings: settings,
         storage: storage,
@@ -66,16 +78,18 @@ class AppServices {
         importer: importer,
         wifi: WifiServerService(db: db, storage: storage, exporter: () => exporter),
         updates: UpdateService(),
-        cloud: cloud ??
-            CloudService(
-              db: db,
-              storage: storage,
-              store: _NoCloud(),
-              auth: auth,
-              settings: settings,
-              changes: changes,
-            ),
+        cloud: c,
+        drive: DriveService(
+          backend: driveBackend ?? _NoDrive(),
+          db: db,
+          storage: storage,
+          cloud: c,
+          auth: auth,
+          audit: audit,
+          changes: changes,
+        ),
       );
+  }
 
   final LocalDb db;
   final SettingsService settings;
@@ -90,6 +104,7 @@ class AppServices {
   final WifiServerService wifi;
   final UpdateService updates;
   final CloudService cloud;
+  final DriveService drive;
 
   static Future<AppServices> create(SupabaseClient client) async {
     final settings = await SettingsService.load();
@@ -127,6 +142,15 @@ class AppServices {
           await photos.purgeExpired();
           await cloud.run();
         }());
+    final drive = DriveService(
+      backend: SupabaseDriveBackend(client),
+      db: db,
+      storage: storage,
+      cloud: cloud,
+      auth: auth,
+      audit: audit,
+      changes: changes,
+    );
     final exporter = ExportService(
       db: db,
       storage: storage,
@@ -167,6 +191,7 @@ class AppServices {
       wifi: wifi,
       updates: updates,
       cloud: cloud,
+      drive: drive,
     );
   }
 }
@@ -181,4 +206,14 @@ class _NoCloud implements CloudStore {
   Future<void> remove(List<String> paths) async {}
   @override
   Future<int> usage() async => 0;
+}
+
+/// Drive desconectado para pruebas que no lo usan.
+class _NoDrive implements DriveBackend {
+  @override
+  Future<Map<String, dynamic>> call(Map<String, Object?> body) async => {'connected': false};
+  @override
+  Future<Map<String, String?>> projectItems(String projectId) async => {};
+  @override
+  Future<String> put(String uploadUrl, List<int> bytes, String mime) async => throw StateError('sin Drive');
 }

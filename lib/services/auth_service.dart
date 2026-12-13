@@ -116,6 +116,17 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Usuarios de la empresa (solo admin), para dar permisos.
+  Future<List<Profile>> listProfiles() async {
+    final rows = await _client.from('profiles').select().order('full_name').timeout(const Duration(seconds: 20));
+    return rows.map(Profile.fromJson).toList();
+  }
+
+  /// Da o quita permiso para exportar a Google Drive (solo admin).
+  Future<void> setCanDrive(String userId, bool value) async {
+    await _client.from('profiles').update({'can_drive': value}).eq('id', userId).timeout(const Duration(seconds: 20));
+  }
+
   Future<void> changePassword(String newPassword) async {
     await _client.auth.updateUser(UserAttributes(password: newPassword));
   }
