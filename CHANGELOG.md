@@ -3,6 +3,12 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.6.0
+
+- Nuevo en Ajustes: **Usuarios y permisos** (solo administrador). Crea técnicos, visualizadores u otros administradores sin entrar a Supabase.
+- Al crear un usuario, la app propone una contraseña y permite copiarla o enviarla junto con el link de descarga.
+- Cambiar rol, dar o quitar Google Drive, desactivar o reactivar cuentas, poner una contraseña nueva y eliminar usuarios. Las fotos de un usuario eliminado se conservan con su nombre.
+
 ## v1.5.1
 
 - Conectar Google Drive más claro: antes de abrir Google se muestran los pasos, mientras tanto se ve "Esperando que termines en Google…" y al volver avisa si quedó conectado.

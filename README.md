@@ -134,6 +134,14 @@ Los permisos se aplican **en el servidor** (Row Level Security de Postgres), no
 solo en la app: aunque alguien extraiga la llave pública de la app, no puede
 saltarse su rol.
 
+**Gestión desde la app (v1.6):** el administrador crea, edita, desactiva y
+elimina usuarios en *Ajustes → Usuarios y permisos*, y ahí también da o quita
+Google Drive a los técnicos. Lo hace la Edge Function `users`
+(`supabase/functions/users`), que solo responde a un administrador activo y usa
+la llave de servicio del lado del servidor. Al eliminar a alguien que ya tiene
+fotos o actividad, su cuenta queda bloqueada y oculta (para conservar su nombre
+en el historial); si no tiene nada, se borra por completo.
+
 ---
 
 ## 5. Puesta en marcha
