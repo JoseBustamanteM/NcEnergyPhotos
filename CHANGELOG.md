@@ -3,6 +3,16 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.5.0
+
+Exportar a Google Drive, sin que los técnicos inicien sesión en Google.
+
+- Al exportar un proyecto ahora eliges: **Google Drive** o **Archivo ZIP**.
+- En Drive quedan carpetas con las fotos sueltas: NC Energy Fotos / Proyecto / subcarpetas / fotos, más el reporte CSV.
+- Exportar de nuevo solo sube las fotos nuevas; si moviste una foto de carpeta, también se mueve en Drive.
+- Admin: Ajustes → Google Drive → Conectar (una sola vez) y "Quién puede exportar a Drive" para habilitar técnicos.
+- La app solo puede ver lo que ella misma crea en el Drive; el resto de tu Drive queda fuera de su alcance.
+
 ## v1.4.1
 
 - Inicio más limpio: se quitó el título "¿Dónde trabajas hoy?"; los proyectos quedan más arriba.
