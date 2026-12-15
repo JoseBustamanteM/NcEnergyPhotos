@@ -326,3 +326,22 @@ grant select on public.drive_items to authenticated;
 drop policy if exists drive_items_select on public.drive_items;
 create policy drive_items_select on public.drive_items for select to authenticated
   using (public.my_role() is not null);
+
+-- Registro de la función "drive" (diagnóstico; solo lo lee el service role).
+create table if not exists public.drive_log (
+  id      bigserial primary key,
+  at      timestamptz not null default now(),
+  status  int not null,
+  action  text,
+  user_id uuid,
+  message text
+);
+alter table public.drive_log enable row level security;
+revoke all on public.drive_log from anon, authenticated;
+
+-- La Edge Function "drive" usa el service role: en este proyecto no tiene
+-- permisos automáticos sobre las tablas, se dan solo los necesarios.
+grant select on public.profiles to service_role;
+grant select, insert, update, delete on public.drive_config, public.drive_oauth_states, public.drive_items to service_role;
+grant select, insert, delete on public.drive_log to service_role;
+grant usage, select on sequence public.drive_log_id_seq to service_role;

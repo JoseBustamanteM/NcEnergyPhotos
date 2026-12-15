@@ -33,19 +33,41 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 Deno.serve(async (req) => {
+  let action: string | null = null;
+  let userId: string | null = null;
   try {
     const url = new URL(req.url);
-    if (req.method === "GET" && url.pathname.endsWith("/callback")) return await callback(url);
+    if (req.method === "GET" && url.pathname.endsWith("/callback")) {
+      action = "callback";
+      const res = await callback(url);
+      await log(res.status, action, null, res.headers.get("location"));
+      return res;
+    }
     if (req.method !== "POST") throw new HttpError(405, "Método no permitido");
-    const user = await currentUser(req);
     const body = await req.json().catch(() => ({}));
-    return json(await handle(user, body));
+    action = typeof body.action === "string" ? body.action : null;
+    const user = await currentUser(req);
+    userId = user.id;
+    const out = await handle(user, body);
+    if (action !== "uploaded" && action !== "upload_urls") await log(200, action, userId, null);
+    return json(out);
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
+    const message = e instanceof Error ? e.message : String(e);
     console.error(e);
-    return json({ error: e instanceof Error ? e.message : String(e) }, status);
+    await log(status, action, userId, message);
+    return json({ error: message }, status);
   }
 });
+
+/** Registro breve para diagnóstico (tabla drive_log, solo service role). */
+async function log(status: number, action: string | null, userId: string | null, message: string | null) {
+  try {
+    await db.from("drive_log").insert({ status, action, user_id: userId, message: message?.slice(0, 1000) });
+  } catch (_) {
+    // el registro nunca debe romper la respuesta
+  }
+}
 
 // ------------------------------------------------------------------ usuario
 type User = { id: string; isAdmin: boolean; canUse: boolean };
@@ -54,7 +76,7 @@ async function currentUser(req: Request): Promise<User> {
   const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!jwt) throw new HttpError(401, "Sin sesión");
   const { data, error } = await db.auth.getUser(jwt);
-  if (error || !data.user) throw new HttpError(401, "Sesión inválida");
+  if (error || !data.user) throw new HttpError(401, `Sesión inválida: ${error?.message ?? "sin usuario"}`);
   const { data: p } = await db.from("profiles").select("role, active, can_drive").eq("id", data.user.id)
     .maybeSingle();
   if (!p || !p.active) throw new HttpError(403, "Usuario inactivo");
