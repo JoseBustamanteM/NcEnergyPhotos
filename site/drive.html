@@ -41,7 +41,12 @@
     text('msg', 'No se conectó Google Drive.'); text('next', 'Vuelve a la app e inténtalo de nuevo cuando quieras.');
   } else {
     text('icon', '⚠️'); text('title', 'No se pudo conectar');
-    text('msg', q.get('msg') || 'Ocurrió un error.'); text('next', 'Vuelve a la app e inténtalo de nuevo.');
+    if (q.get('msg') === 'nodrive') {
+      text('msg', 'Google no entregó el permiso para guardar en Drive.');
+      text('next', 'Vuelve a la app, toca «Conectar» otra vez y, si Google muestra una casilla de Google Drive, márcala antes de «Continuar».');
+    } else {
+      text('msg', q.get('msg') || 'Ocurrió un error.'); text('next', 'Vuelve a la app e inténtalo de nuevo.');
+    }
   }
 </script>
 </body>

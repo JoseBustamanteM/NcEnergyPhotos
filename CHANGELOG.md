@@ -3,6 +3,11 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.5.1
+
+- Conectar Google Drive más claro: antes de abrir Google se muestran los pasos, mientras tanto se ve "Esperando que termines en Google…" y al volver avisa si quedó conectado.
+- Google ya no muestra casillas de permisos: la app pide un solo permiso (guardar en Drive), así no se puede quedar sin marcar.
+
 ## v1.5.0
 
 Exportar a Google Drive, sin que los técnicos inicien sesión en Google.

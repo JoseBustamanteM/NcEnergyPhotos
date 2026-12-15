@@ -21,6 +21,8 @@ import 'package:nc_energy_photos/ui/screens/camera_capture_screen.dart';
 import 'package:nc_energy_photos/ui/screens/pending_screen.dart';
 import 'package:nc_energy_photos/ui/screens/project_detail_screen.dart';
 import 'package:nc_energy_photos/ui/screens/projects_screen.dart';
+import 'package:nc_energy_photos/ui/screens/settings_screen.dart';
+import 'package:nc_energy_photos/services/drive_service.dart';
 import 'package:nc_energy_photos/ui/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -31,8 +33,7 @@ final _shots = Platform.environment['NC_SHOTS'];
 
 class _NoCamera extends CameraPlatform {
   @override
-  Future<List<CameraDescription>> availableCameras() async =>
-      throw CameraException('CameraAccessDenied', 'denied');
+  Future<List<CameraDescription>> availableCameras() async => throw CameraException('CameraAccessDenied', 'denied');
 }
 
 Future<void> _loadFonts() async {
@@ -60,12 +61,16 @@ void main() {
   setUp(() async {
     CameraPlatform.instance = _NoCamera();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(
-        const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
-        MockStreamHandler.inline(onListen: (_, _) {}));
+      const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
     dev = await FakeDevice.create('Nicolás Castillo', userId: 'u1');
     scratch = await Directory.systemTemp.createTemp('ncshots_');
-    final client = SupabaseClient('http://localhost:9', 'test',
-        authOptions: const AuthClientOptions(autoRefreshToken: false));
+    final client = SupabaseClient(
+      'http://localhost:9',
+      'test',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
     final auth = AuthService(client, dev.settings)
       ..debugSetProfile(Profile(id: 'u1', email: 'a@b.c', fullName: 'Nicolás Castillo', role: UserRole.admin));
     final changes = DataChanges();
@@ -80,6 +85,7 @@ void main() {
       photos: dev.photos,
       exporter: dev.exporter,
       importer: dev.importer,
+      driveBackend: _DriveNotConnected(),
     );
   });
 
@@ -89,21 +95,21 @@ void main() {
   });
 
   Widget app(Widget home) => MultiProvider(
-        providers: [
-          Provider<AppServices>.value(value: services),
-          ChangeNotifierProvider.value(value: services.settings),
-          ChangeNotifierProvider.value(value: services.auth),
-          ChangeNotifierProvider.value(value: services.sync),
-          ChangeNotifierProvider.value(value: services.cloud),
-          ChangeNotifierProvider.value(value: services.drive),
-          ChangeNotifierProvider.value(value: services.changes),
-          ChangeNotifierProvider<UpdateService>.value(value: services.updates),
-        ],
-        child: RepaintBoundary(
-          key: shotKey,
-          child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: home),
-        ),
-      );
+    providers: [
+      Provider<AppServices>.value(value: services),
+      ChangeNotifierProvider.value(value: services.settings),
+      ChangeNotifierProvider.value(value: services.auth),
+      ChangeNotifierProvider.value(value: services.sync),
+      ChangeNotifierProvider.value(value: services.cloud),
+      ChangeNotifierProvider.value(value: services.drive),
+      ChangeNotifierProvider.value(value: services.changes),
+      ChangeNotifierProvider<UpdateService>.value(value: services.updates),
+    ],
+    child: RepaintBoundary(
+      key: shotKey,
+      child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: home),
+    ),
+  );
 
   Future<void> shot(WidgetTester t, String name) async {
     if (_shots == null) return;
@@ -124,27 +130,36 @@ void main() {
       await dev.photos.createFolder(hhh.id, 'Ductos', parentId: cielo.id);
       for (var i = 0; i < 6; i++) {
         final ph = await dev.photos.addPhoto(
-            project: hhh,
-            folder: cielo,
-            sourcePath: await makeJpeg(scratch, '$i.jpg', i + 3, w: 200, h: 200),
-            source: PhotoSource.camara,
-            tags: [i < 2 ? 'Antes' : 'Durante']);
+          project: hhh,
+          folder: cielo,
+          sourcePath: await makeJpeg(scratch, '$i.jpg', i + 3, w: 200, h: 200),
+          source: PhotoSource.camara,
+          tags: [i < 2 ? 'Antes' : 'Durante'],
+        );
         if (i < 4) await dev.db.markUploaded(ph.id, ph.updatedAt.toIso8601String());
       }
       // Una foto de otro celular que está solo en la nube (con miniatura).
       final other = await dev.photos.addPhoto(
-          project: hhh,
-          folder: cielo,
-          sourcePath: await makeJpeg(scratch, 'x.jpg', 60, w: 200, h: 200),
-          source: PhotoSource.camara);
+        project: hhh,
+        folder: cielo,
+        sourcePath: await makeJpeg(scratch, 'x.jpg', 60, w: 200, h: 200),
+        source: PhotoSource.camara,
+      );
       final thumb = dev.storage.relativeThumbPath(hhh.id, other.id);
       File(dev.storage.absolute(thumb)).parent.createSync(recursive: true);
       await dev.photos.fileOf(other).copy(dev.storage.absolute(thumb));
-      await dev.db.db.update('photos', {'local_path': null, 'in_cloud': 1, 'thumb_path': thumb, 'dirty': 0},
-          where: 'id = ?', whereArgs: [other.id]);
+      await dev.db.db.update(
+        'photos',
+        {'local_path': null, 'in_cloud': 1, 'thumb_path': thumb, 'dirty': 0},
+        where: 'id = ?',
+        whereArgs: [other.id],
+      );
       final mall = await dev.photos.createProject(code: 'MALL-01', name: 'Mall Plaza Oeste');
       await dev.photos.addPhoto(
-          project: mall, sourcePath: await makeJpeg(scratch, 'm.jpg', 40, w: 200, h: 200), source: PhotoSource.camara);
+        project: mall,
+        sourcePath: await makeJpeg(scratch, 'm.jpg', 40, w: 200, h: 200),
+        source: PhotoSource.camara,
+      );
       await dev.exporter.exportProject(mall.id);
       await dev.photos.createProject(code: 'OT-2026-015', name: 'Subestación Norte');
       await dev.photos.createProject(code: 'OT-2026-022', name: 'Empalme Av. Pajaritos');
@@ -200,8 +215,16 @@ void main() {
       expect(find.text('Exportar'), findsOneWidget);
       await shot(t, 'pendientes_${width.round()}');
 
-      await t.pumpWidget(app(CameraCaptureScreen(
-          project: hhh, folder: null, destinationLabel: 'HHH / Cielo', initialTags: const {'Durante', 'Tablero'})));
+      await t.pumpWidget(
+        app(
+          CameraCaptureScreen(
+            project: hhh,
+            folder: null,
+            destinationLabel: 'HHH / Cielo',
+            initialTags: const {'Durante', 'Tablero'},
+          ),
+        ),
+      );
       await settle(t);
       expect(find.text('Salir'), findsOneWidget);
       await shot(t, 'camara_${width.round()}');
@@ -210,4 +233,36 @@ void main() {
       await t.pump(const Duration(minutes: 1));
     });
   }
+
+  testWidgets('Ajustes: admin ve "Conectar" y los pasos antes de ir a Google', (t) async {
+    phone(t);
+    await t.pumpWidget(app(const SettingsScreen()));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Google Drive de la empresa'), 300);
+    await settle(t);
+    expect(find.textContaining('No conectado'), findsOneWidget);
+    await t.tap(find.text('Conectar'));
+    await settle(t);
+    expect(find.text('Conectar Google Drive'), findsOneWidget);
+    expect(find.text('Ir a Google'), findsOneWidget);
+    await shot(t, 'drive_conectar');
+    await t.tap(find.text('Cancelar'));
+    await settle(t);
+    await t.pumpWidget(const SizedBox());
+    services.sync.dispose();
+    await t.pump(const Duration(minutes: 1));
+  });
+}
+
+class _DriveNotConnected implements DriveBackend {
+  @override
+  Future<Map<String, dynamic>> call(Map<String, Object?> body) async => {
+    'configured': true,
+    'connected': false,
+    'can_use': true,
+  };
+  @override
+  Future<Map<String, String?>> projectItems(String projectId) async => {};
+  @override
+  Future<String> put(String uploadUrl, List<int> bytes, String mime) async => throw StateError('no');
 }

@@ -17,7 +17,9 @@ const CLIENT_ID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
 const CLIENT_SECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
 const REDIRECT_URI = `${SUPABASE_URL}/functions/v1/drive/callback`;
 const DONE_PAGE = "https://josebustamantem.github.io/NcEnergyPhotos/drive.html";
-const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
+// Un solo permiso: así Google muestra solo "Permitir", sin casillas para marcar.
+// El correo se obtiene desde Drive (about.get funciona con drive.file).
+const SCOPES = "https://www.googleapis.com/auth/drive.file";
 const ROOT_NAME = "NC Energy Fotos";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
@@ -111,7 +113,6 @@ async function handle(user: User, b: any) {
         scope: SCOPES,
         access_type: "offline",
         prompt: "consent select_account",
-        include_granted_scopes: "true",
         state,
       });
       return { url: `https://accounts.google.com/o/oauth2/v2/auth?${q}` };
@@ -293,8 +294,9 @@ async function callback(url: URL): Promise<Response> {
   });
   const tok = await res.json();
   if (!res.ok || !tok.refresh_token) return back("error", tok.error_description ?? "Google no entregó permiso permanente");
-  if (!String(tok.scope ?? "").includes("drive.file")) return back("error", "Falta marcar el permiso de Google Drive");
-  const email = JSON.parse(atob(tok.id_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email as string;
+  if (!String(tok.scope ?? "").includes("drive.file")) return back("error", "nodrive");
+  const about = await gfetch(tok.access_token, "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)");
+  const email = String(about.user?.emailAddress ?? "cuenta de Google");
 
   const prev = await config();
   if (prev && prev.email !== email) {
