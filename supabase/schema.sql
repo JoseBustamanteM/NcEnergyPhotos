@@ -345,3 +345,11 @@ grant select on public.profiles to service_role;
 grant select, insert, update, delete on public.drive_config, public.drive_oauth_states, public.drive_items to service_role;
 grant select, insert, delete on public.drive_log to service_role;
 grant usage, select on sequence public.drive_log_id_seq to service_role;
+
+-- ===================================================== v1.6: usuarios desde la app
+-- La Edge Function "users" (solo admin) crea, edita y elimina usuarios.
+-- Eliminar a alguien con fotos/actividad lo bloquea y oculta (deleted_at),
+-- conservando su nombre en el historial.
+alter table public.profiles add column if not exists deleted_at timestamptz;
+grant select, insert, update on public.profiles to service_role;
+grant select on public.photos, public.projects, public.folders, public.audit_log to service_role;

@@ -12,6 +12,7 @@ import 'auth_service.dart';
 import 'cloud_service.dart';
 import 'data_changes.dart';
 import 'drive_service.dart';
+import 'users_service.dart';
 import 'export_service.dart';
 import 'import_service.dart';
 import 'photo_service.dart';
@@ -38,6 +39,7 @@ class AppServices {
     required this.updates,
     required this.cloud,
     required this.drive,
+    required this.users,
   });
 
   /// Solo para pruebas: arma los servicios con piezas ya creadas.
@@ -55,6 +57,7 @@ class AppServices {
     required ImportService importer,
     CloudService? cloud,
     DriveBackend? driveBackend,
+    UsersBackend? usersBackend,
   }) {
     final c = cloud ??
         CloudService(
@@ -88,6 +91,7 @@ class AppServices {
           audit: audit,
           changes: changes,
         ),
+        users: UsersService(usersBackend ?? _NoUsers()),
       );
   }
 
@@ -105,6 +109,7 @@ class AppServices {
   final UpdateService updates;
   final CloudService cloud;
   final DriveService drive;
+  final UsersService users;
 
   static Future<AppServices> create(SupabaseClient client) async {
     final settings = await SettingsService.load();
@@ -192,6 +197,7 @@ class AppServices {
       updates: updates,
       cloud: cloud,
       drive: drive,
+      users: UsersService(SupabaseUsersBackend(client)),
     );
   }
 }
@@ -216,4 +222,10 @@ class _NoDrive implements DriveBackend {
   Future<Map<String, String?>> projectItems(String projectId) async => {};
   @override
   Future<String> put(String uploadUrl, List<int> bytes, String mime) async => throw StateError('sin Drive');
+}
+
+/// Sin gestión de usuarios para pruebas que no la usan.
+class _NoUsers implements UsersBackend {
+  @override
+  Future<Map<String, dynamic>> call(Map<String, Object?> body) async => throw UsersException('sin servidor');
 }

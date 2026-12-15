@@ -22,6 +22,8 @@ import 'package:nc_energy_photos/ui/screens/pending_screen.dart';
 import 'package:nc_energy_photos/ui/screens/project_detail_screen.dart';
 import 'package:nc_energy_photos/ui/screens/projects_screen.dart';
 import 'package:nc_energy_photos/ui/screens/settings_screen.dart';
+import 'package:nc_energy_photos/ui/screens/users_screen.dart';
+import 'package:nc_energy_photos/services/users_service.dart';
 import 'package:nc_energy_photos/services/drive_service.dart';
 import 'package:nc_energy_photos/ui/theme.dart';
 import 'package:provider/provider.dart';
@@ -53,6 +55,7 @@ Future<void> _loadFonts() async {
 void main() {
   late FakeDevice dev;
   late AppServices services;
+  late _FakeUsers users;
   late Directory scratch;
   final shotKey = GlobalKey();
 
@@ -86,6 +89,7 @@ void main() {
       exporter: dev.exporter,
       importer: dev.importer,
       driveBackend: _DriveNotConnected(),
+      usersBackend: users = _FakeUsers(),
     );
   });
 
@@ -252,6 +256,61 @@ void main() {
     services.sync.dispose();
     await t.pump(const Duration(minutes: 1));
   });
+
+  testWidgets('Usuarios: lista por rol y crea un técnico con Drive', (t) async {
+    phone(t);
+    await t.pumpWidget(app(const UsersScreen()));
+    await settle(t);
+    expect(find.text('Administradores'), findsOneWidget);
+    expect(find.text('Técnicos'), findsOneWidget);
+    expect(find.text('Visualizadores'), findsOneWidget);
+    expect(find.text('Nicolás Castillo (tú)'), findsOneWidget);
+    await shot(t, 'usuarios');
+    await t.tap(find.text('Nuevo usuario'));
+    await settle(t);
+    await t.enterText(find.widgetWithText(TextField, 'Nombre y apellido'), 'Pedro Soto');
+    await t.enterText(find.widgetWithText(TextField, 'Correo (con este entra a la app)'), 'pedro@nc.cl');
+    await t.tap(find.text('Puede exportar a Google Drive'));
+    await settle(t);
+    await shot(t, 'usuario_nuevo');
+    await t.tap(find.text('Crear usuario'));
+    await settle(t);
+    expect(find.text('Pedro Soto ya puede entrar'), findsOneWidget);
+    final sent = users.calls.last;
+    expect(sent['action'], 'create');
+    expect(sent['role'], 'tecnico');
+    expect(sent['can_drive'], true);
+    expect((sent['password'] as String).length, greaterThanOrEqualTo(8));
+    await t.tap(find.text('Listo'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    expect(find.widgetWithText(ListTile, 'Pedro Soto'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    services.sync.dispose();
+    await t.pump(const Duration(minutes: 1));
+  });
+}
+
+class _FakeUsers implements UsersBackend {
+  final calls = <Map<String, Object?>>[];
+  final list = <Map<String, Object?>>[
+    {'id': 'u1', 'email': 'a@b.c', 'full_name': 'Nicolás Castillo', 'role': 'admin', 'active': true, 'can_drive': false, 'last_sign_in_at': '2026-12-14T12:00:00Z'},
+    {'id': 'u2', 'email': 'juan@nc.cl', 'full_name': 'Juan Pérez', 'role': 'tecnico', 'active': true, 'can_drive': true, 'last_sign_in_at': null},
+    {'id': 'u3', 'email': 'cliente@x.cl', 'full_name': 'Cliente Mall', 'role': 'visor', 'active': false, 'can_drive': false, 'last_sign_in_at': null},
+  ];
+  @override
+  Future<Map<String, dynamic>> call(Map<String, Object?> body) async {
+    calls.add(body);
+    switch (body['action']) {
+      case 'list':
+        return {'users': list};
+      case 'create':
+        list.add({'id': 'u${list.length + 1}', 'email': body['email'], 'full_name': body['full_name'], 'role': body['role'], 'active': true, 'can_drive': body['can_drive'], 'last_sign_in_at': null});
+        return {'ok': true};
+      default:
+        return {'ok': true};
+    }
+  }
 }
 
 class _DriveNotConnected implements DriveBackend {

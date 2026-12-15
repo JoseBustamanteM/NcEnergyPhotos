@@ -15,7 +15,7 @@ import '../theme.dart';
 import '../widgets/cloud_widgets.dart';
 import '../widgets/common.dart';
 import 'activity_screen.dart';
-import 'drive_users_screen.dart';
+import 'users_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -185,13 +185,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Divider(),
             const _Header('Google Drive'),
             _DriveTile(isAdmin: profile.isAdmin),
-            if (profile.isAdmin)
-              ListTile(
-                leading: const Icon(Icons.group_outlined),
-                title: const Text('Quién puede exportar a Drive'),
-                subtitle: const Text('Elige a los técnicos que suben fotos a tu Drive'),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DriveUsersScreen())),
-              ),
+            const Divider(),
+          ],
+          if (profile.isAdmin) ...[
+            ListTile(
+              leading: const Icon(Icons.manage_accounts_outlined, color: NcColors.gold),
+              title: const Text('Usuarios y permisos'),
+              subtitle: const Text('Crear técnicos y visualizadores, permisos y Drive'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UsersScreen())),
+            ),
             const Divider(),
           ],
           ListTile(
@@ -276,13 +279,13 @@ class _DriveTileState extends State<_DriveTile> {
           title: const Text('Google Drive conectado'),
           content: Text('Las fotos exportadas se guardarán en ${drive.email}, '
               'dentro de la carpeta «NC Energy Fotos».\n\n'
-              'Ahora elige qué técnicos pueden exportar a Drive.'),
+              'Ahora elige qué técnicos pueden exportar a Drive (en Usuarios y permisos).'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: const Text('Después')),
             FilledButton(
               onPressed: () {
                 Navigator.pop(c);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const DriveUsersScreen()));
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const UsersScreen()));
               },
               child: const Text('Elegir técnicos'),
             ),
