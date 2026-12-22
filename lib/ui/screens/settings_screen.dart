@@ -440,7 +440,8 @@ class _UpdateTile extends StatelessWidget {
       UpdateState.checking => 'Buscando…',
       UpdateState.available => 'Disponible la versión ${u.release!.version}: toca para actualizar',
       UpdateState.downloading => 'Descargando ${((u.progress ?? 0) * 100).round()}%…',
-      UpdateState.readyToInstall => 'Lista para instalar: toca para abrir el instalador',
+      UpdateState.readyToInstall => 'Lista para instalar: toca para instalar',
+      UpdateState.installing => 'Instalando… la app se reiniciará sola.',
       UpdateState.error => u.error ?? 'Error',
       UpdateState.idle => 'Estás en la última versión. Toca para buscar de nuevo.',
     };
@@ -448,7 +449,7 @@ class _UpdateTile extends StatelessWidget {
       leading: const Icon(Icons.system_update),
       title: Text('Versión ${u.currentVersion}'),
       subtitle: Text(subtitle),
-      trailing: u.state == UpdateState.checking || u.state == UpdateState.downloading
+      trailing: u.state == UpdateState.checking || u.state == UpdateState.downloading || u.state == UpdateState.installing
           ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
           : null,
       onTap: () {

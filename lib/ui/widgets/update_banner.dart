@@ -41,6 +41,12 @@ class UpdateBanner extends StatelessWidget {
               const SizedBox(height: 4),
               Text('Descargando… ${((u.progress ?? 0) * 100).round()}% de ${fmtBytes(r.apkSize)}'),
             ],
+            if (u.state == UpdateState.installing) ...[
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(),
+              const SizedBox(height: 4),
+              const Text('Instalando… la app se reiniciará sola.'),
+            ],
             if (u.state == UpdateState.error && u.error != null) ...[
               const SizedBox(height: 6),
               Text(u.error!, style: TextStyle(color: scheme.error)),
@@ -52,9 +58,9 @@ class UpdateBanner extends StatelessWidget {
                   onPressed: () => _showNotes(context, r),
                   child: const Text('Novedades'),
                 ),
-                if (u.state != UpdateState.downloading)
+                if (u.state != UpdateState.downloading && u.state != UpdateState.installing)
                   TextButton(onPressed: u.snooze, child: const Text('Más tarde')),
-                if (u.state != UpdateState.downloading)
+                if (u.state != UpdateState.downloading && u.state != UpdateState.installing)
                   FilledButton(
                     onPressed: u.downloadAndInstall,
                     child: Text(u.state == UpdateState.readyToInstall ? 'Instalar' : 'Actualizar'),

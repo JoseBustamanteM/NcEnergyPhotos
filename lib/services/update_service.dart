@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
@@ -29,7 +31,7 @@ class AppRelease {
   final DateTime? publishedAt;
 }
 
-enum UpdateState { idle, checking, available, downloading, readyToInstall, error }
+enum UpdateState { idle, checking, available, downloading, readyToInstall, installing, error }
 
 /// Actualizaciones automáticas (solo Android) desde GitHub Releases.
 ///
@@ -158,7 +160,44 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
+  static const _channel = MethodChannel('nc/installer');
+  AppLifecycleListener? _resumeListener;
+
+  /// Instala con el instalador nativo (Android 12+: sin confirmar desde la
+  /// segunda actualización hecha por la app). Si falla, abre el APK como antes.
   Future<void> _install() async {
+    if (Platform.isAndroid) {
+      try {
+        if (await _channel.invokeMethod<bool>('canInstall') == false) {
+          // Falta "Instalar apps desconocidas": se abre el ajuste y, al volver,
+          // se reintenta solo.
+          error = 'Activa "Permitir desde esta fuente" y vuelve a la app.';
+          _set(UpdateState.error);
+          _resumeListener?.dispose();
+          _resumeListener = AppLifecycleListener(onResume: () {
+            _resumeListener?.dispose();
+            _resumeListener = null;
+            error = null;
+            _set(UpdateState.readyToInstall);
+            unawaited(_install());
+          });
+          await _channel.invokeMethod<void>('openInstallSettings');
+          return;
+        }
+        _set(UpdateState.installing);
+        final r = await _channel
+            .invokeMethod<String>('install', {'path': _apkPath})
+            .timeout(const Duration(minutes: 3), onTimeout: () => 'aborted');
+        // "ok" casi nunca llega: Android cierra la app al reemplazarla.
+        _set(r == 'ok' ? UpdateState.idle : UpdateState.readyToInstall);
+        return;
+      } on PlatformException catch (e) {
+        debugPrint('Instalador nativo falló (${e.message}); se usa el método anterior');
+      } on MissingPluginException {
+        // sin canal nativo: método anterior
+      }
+      _set(UpdateState.readyToInstall);
+    }
     final res = await OpenFilex.open(_apkPath!, type: 'application/vnd.android.package-archive');
     if (res.type != ResultType.done) {
       error = res.type == ResultType.permissionDenied

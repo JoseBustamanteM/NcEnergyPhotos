@@ -3,6 +3,11 @@
 Cada sección `## vX.Y.Z` se publica como notas de la versión y se muestra en
 la app al tocar "Novedades".
 
+## v1.6.1
+
+- Actualizaciones con menos pasos: la app instala la nueva versión con el instalador de Android. Desde la segunda actualización hecha así, en Android 12 o más nuevo puede instalarse sin preguntar.
+- Si falta el permiso "Instalar apps desconocidas", la app abre ese ajuste y, al volver, sigue sola con la instalación.
+
 ## v1.6.0
 
 - Nuevo en Ajustes: **Usuarios y permisos** (solo administrador). Crea técnicos, visualizadores u otros administradores sin entrar a Supabase.
